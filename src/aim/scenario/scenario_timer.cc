@@ -2,9 +2,9 @@
 
 namespace aim {
 
-ScenarioTimer::ScenarioTimer(int replay_fps) : replay_fps_(replay_fps) {
-  float replay_seconds_per_frame = 1 / (float)replay_fps;
-  replay_micros_per_frame_ = replay_seconds_per_frame * 1000000;
+ScenarioTimer::ScenarioTimer(int replay_fps) : replay_fps_(replay_fps > 0 ? replay_fps : 240) {
+  float replay_seconds_per_frame = 1.0f / static_cast<float>(replay_fps_);
+  replay_micros_per_frame_ = std::max<i64>(1, static_cast<i64>(replay_seconds_per_frame * 1000000));
 
   // Initialize to non zero number so first frame is considered a new frame.
   replay_frame_number_ = 1000;

@@ -195,6 +195,8 @@ ScenarioDef ApplyLeveledOverrides(const ScenarioDef& original,
     }
     if (original.has_angle_strafe_def()) {
       ApplyDistanceMultiplier(*result.mutable_angle_strafe_def()->mutable_profiles(), mult);
+      ApplyDistanceMultiplier(
+          *result.mutable_angle_strafe_def()->mutable_forward_back_profiles(), mult);
     }
   }
   if (overrides.has_time_scale_multiplier()) {
@@ -207,6 +209,10 @@ ScenarioDef ApplyLeveledOverrides(const ScenarioDef& original,
     if (original.has_bounce_def()) {
       ApplyTimeScaleMultiplier(*result.mutable_bounce_def()->mutable_left_right_profiles(), mult);
       ApplyTimeScaleMultiplier(*result.mutable_bounce_def()->mutable_forward_back_profiles(), mult);
+    }
+    if (original.has_angle_strafe_def()) {
+      ApplyTimeScaleMultiplier(
+          *result.mutable_angle_strafe_def()->mutable_forward_back_profiles(), mult);
     }
     if (original.has_wall_wander_def()) {
       for (auto& profile : *result.mutable_wall_wander_def()->mutable_profiles()) {

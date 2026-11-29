@@ -174,7 +174,7 @@ class Scenario : public Screen {
   bool save_crosshair_ = false;
   bool save_health_bar_ = false;
   bool initialized_ = false;
-  i64 last_click_time_micros_ = 0;
+  i64 last_click_time_micros_ = -99999999;
   UpdateStateData update_data_;
   i64 loop_count_ = 0;
   bool from_scenario_editor_;

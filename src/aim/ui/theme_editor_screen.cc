@@ -3,6 +3,7 @@
 #include <format>
 #include <optional>
 
+#include "absl/strings/ascii.h"
 #include "aim/common/field.h"
 #include "aim/common/files.h"
 #include "aim/common/imgui_ext.h"
@@ -247,6 +248,11 @@ class ThemeEditor {
   }
 
   bool Save(std::string* error_message) {
+    absl::StripAsciiWhitespace(&current_theme_name_);
+    if (current_theme_name_.empty()) {
+      *error_message = "Missing name";
+      return false;
+    }
     bool theme_exists = app_.settings_manager().ThemeExists(current_theme_name_);
     bool is_new_theme = !app_.settings_manager().ThemeExists(original_theme_name_);
     bool is_rename = !is_new_theme && current_theme_name_ != original_theme_name_;

@@ -58,7 +58,7 @@ class ProximityTrackingSound {
 
   // Optional value from 0 to 1. 0 should play at fast rate. 1 at slow rate.
   // If not hitting, should play shoot sound at slow rate.
-  void DoTick(float replay_now_micros,
+  void DoTick(i64 replay_now_micros,
               std::optional<float> normalized_distance_from_center,
               ReplayRecorder* replay) {
     i64 now_micros = stopwatch_.GetElapsedMicros();

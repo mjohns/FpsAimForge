@@ -312,7 +312,8 @@ class ScenarioEditorScreen : public UiScreen {
         if (ImGui::Selectable("Copy as reference")) {
           PopSelf();
           ScenarioEditorOptions opts;
-          opts.scenario_name = name_.full_name();
+          opts.scenario_name =
+              original_name_.has_value() ? original_name_->full_name() : name_.full_name();
           opts.is_new_copy = true;
           opts.copy_as_reference = true;
           PushNextScreen(CreateScenarioEditorScreen(opts));
@@ -777,12 +778,11 @@ class ScenarioEditorScreen : public UiScreen {
 
   // Returns whether the screen should close
   bool SaveScenario() {
+    absl::StripAsciiWhitespace(name_.mutable_relative_name());
     if (name_.bundle_name().size() == 0 || name_.relative_name().size() == 0) {
       SetErrorMessage("Missing scenario name");
       return false;
     }
-
-    absl::StripAsciiWhitespace(name_.mutable_relative_name());
 
     NameInfo name_info = GetNameInfo(name_.full_name());
     if (name_info.HasDynamicSuffix()) {

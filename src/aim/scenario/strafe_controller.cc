@@ -216,8 +216,9 @@ void StrafeController::ChangeDirection(Random& rand,
   }
 
   if (p->has_target_radius_multiplier() || p->has_target_radius_multiplier_jitter()) {
+    float base_mult = p->has_target_radius_multiplier() ? p->target_radius_multiplier() : 1.0f;
     float radius_mult =
-        rand.GetJittered(p->target_radius_multiplier(), p->target_radius_multiplier_jitter());
+        std::max(0.01f, rand.GetJittered(base_mult, p->target_radius_multiplier_jitter()));
     *target_radius_out = radius_mult * original_target_radius_;
   }
 

@@ -245,7 +245,7 @@ void DrawProfileList(const std::string& id,
         if (p->mutable_info()->has_next_profile_percent()) {
           ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Fallback profile")
                               .set_step(1, 2)
-                              .set_min(1)
+                              .set_min(0)
                               .set_default(1)
                               .set_is_optional()
                               .set_width(char_x * 10),

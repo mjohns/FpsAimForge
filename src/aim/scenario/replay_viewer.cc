@@ -23,7 +23,8 @@ namespace aim {
 namespace {
 
 i64 GetMicrosPerFrame(u16 replay_fps) {
-  return SecondsToMicros(1 / static_cast<float>(replay_fps));
+  u16 effective_fps = replay_fps > 0 ? replay_fps : 240;
+  return std::max<i64>(1, SecondsToMicros(1.0f / static_cast<float>(effective_fps)));
 }
 
 constexpr const char* kPlaybackSpeedKey = "ReplayPlaybackSpeed";
@@ -50,6 +51,9 @@ const std::vector<std::pair<PlaybackSpeed, std::string>> kPlaybackSpeeds{
 
 std::vector<float> GetMouseSpeeds(const Replay& replay) {
   std::vector<float> result;
+  if (replay.replay_fps == 0) {
+    return result;
+  }
   result.reserve(replay.pitch_yaws.size());
 
   double seconds_per_frame = 1.0 / static_cast<double>(replay.replay_fps);
@@ -192,10 +196,10 @@ class ReplayView {
   }
 
   void SeekForwardToTimeSeconds(float now_seconds, std::optional<SoundSettings> sound_settings) {
-    SeekForwardToTimeMicros(now_seconds * 1000000, sound_settings);
+    SeekForwardToTimeMicros(static_cast<i64>(now_seconds * 1000000.0f), sound_settings);
   }
 
-  void SeekForwardToTimeMicros(float now_micros, std::optional<SoundSettings> sound_settings) {
+  void SeekForwardToTimeMicros(i64 now_micros, std::optional<SoundSettings> sound_settings) {
     if (is_done_) {
       return;
     }
@@ -232,7 +236,7 @@ class ReplayView {
         t.height = metadata.pill_height;
       }
       target_data_channel_map_[t.id] = metadata.data_channel;
-      target_added_on_frame_[t.id] = replay_frame_number;
+      target_added_on_frame_[t.id] = metadata.add_time_micros / micros_per_frame_;
       if (t.is_ghost) {
         target_manager.MarkAllAsNonGhost();
       }
@@ -566,7 +570,7 @@ class ReplayViewerScreen : public Screen {
   void SeekToTimeMicros(i64 now_micros, bool play_sounds = false) {
     now_micros = std::max<i64>(0, now_micros);
 
-    float current_view_time_micros = replay_view_->CurrentTimeMicros();
+    i64 current_view_time_micros = replay_view_->CurrentTimeMicros();
     if (current_view_time_micros > now_micros) {
       // rewinding. need to create a new view.
       replay_view_ = std::make_unique<ReplayView>(replay_, app_);
@@ -579,7 +583,7 @@ class ReplayViewerScreen : public Screen {
 
   i64 GetNowMicros() {
     return playback_start_time_micros_ +
-           (playback_stopwatch_.GetElapsedMicros() * GetPlaybackSpeedMultiplier());
+           static_cast<i64>(playback_stopwatch_.GetElapsedMicros() * GetPlaybackSpeedMultiplier());
   }
 
   float GetPlaybackSpeedMultiplier() {
@@ -599,7 +603,7 @@ class ReplayViewerScreen : public Screen {
   std::unique_ptr<ReplayView> replay_view_;
 
   // The time associated with the playback stopwatch. time + stopwatch.elapsed = now
-  float playback_start_time_micros_ = 0;
+  i64 playback_start_time_micros_ = 0;
   Stopwatch playback_stopwatch_;
   bool is_paused_ = false;
 

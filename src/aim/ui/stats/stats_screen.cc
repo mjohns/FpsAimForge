@@ -549,6 +549,7 @@ class StatsScreen : public UiScreen {
     i64 epoch_seconds = comparison_stats.epoch_seconds;
     if (epoch_seconds > 0) {
       ImGui::Text(GetHowLongAgoStringFromEpochSeconds(epoch_seconds, GetNowEpochSeconds()));
+      ImGui::HelpTooltip([epoch_seconds]() { return EpochSecondsToString(epoch_seconds); });
     }
     ImGui::HelpTooltip([epoch_seconds]() { return EpochSecondsToString(epoch_seconds); });
   }

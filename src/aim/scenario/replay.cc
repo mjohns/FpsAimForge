@@ -107,7 +107,7 @@ void ReplayRecorder::AddTarget(i64 now_micros, const Target& target) {
   if (target.is_pill) {
     metadata.pill_height = target.height;
   }
-  if (target.health_seconds > 0) {
+  if (target.HasHealth()) {
     metadata.has_health = true;
   }
 }
@@ -149,8 +149,12 @@ void ReplayRecorder::SetPitchYaw(i64 frame_number, float pitch, float yaw) {
 }
 
 void ReplayRecorder::SetCameraPosition(i64 frame_number, const glm::vec3& position) {
-  size_t num_to_add = (frame_number - replay_->camera_positions.size()) + 1;
-  if (num_to_add > 0) {
+  if (frame_number < 0 || static_cast<size_t>(frame_number) >= replay_->pitch_yaws.size()) {
+    return;
+  }
+  size_t target_size = static_cast<size_t>(frame_number) + 1;
+  if (target_size > replay_->camera_positions.size()) {
+    size_t num_to_add = target_size - replay_->camera_positions.size();
     replay_->camera_positions.insert(replay_->camera_positions.end(), num_to_add, position);
   }
 }

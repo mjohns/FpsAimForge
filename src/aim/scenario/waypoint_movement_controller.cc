@@ -61,7 +61,7 @@ class WallWaypointMovementController : public WallDepthMovementController {
     }
 
     if (is_stopping_) {
-      speed_ -= (delta_seconds * acceleration_);
+      speed_ = ClampPositive(speed_ - (delta_seconds * acceleration_));
       return;
     }
 

@@ -886,10 +886,9 @@ class SettingsScreen : public UiScreen {
 
       item->is_capturing_index = i;
       capture_key_fn_ = [item, i](const SDL_Event& event) {
-        std::string key_value = SDL_GetKeyName(event.key.key);
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-          key_value = GetMouseButtonName(event.button.button);
-        }
+        std::string key_value = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+                                    ? GetMouseButtonName(event.button.button)
+                                    : SDL_GetKeyName(event.key.key);
         if (i == 1) {
           item->mapping->set_mapping1(key_value);
         } else if (i == 2) {

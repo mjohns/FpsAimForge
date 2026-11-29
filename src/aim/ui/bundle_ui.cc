@@ -301,7 +301,7 @@ class BundleUiComponentImpl : public BundleUiComponent {
 
     auto added_name = add_pack_dialog_.Draw();
     if (!added_name.empty()) {
-      selected_bundle_name_ = added_name;
+      selected_bundle_pack_name_ = added_name;
       BundlePackInfo info;
       info.set_bundle_pack_name(added_name);
       app_.bundle_manager().UpdateBundlePackInfo(info);
