@@ -141,6 +141,30 @@ bool DownloadFile(const std::string& url,
     return false;
   }
 
+  // Query ETag header if available
+  DWORD etagSize = 0;
+  if (!WinHttpQueryHeaders(hRequest,
+                           WINHTTP_QUERY_ETAG,
+                           WINHTTP_HEADER_NAME_BY_INDEX,
+                           WINHTTP_NO_OUTPUT_BUFFER,
+                           &etagSize,
+                           WINHTTP_NO_HEADER_INDEX) &&
+      GetLastError() == ERROR_INSUFFICIENT_BUFFER && etagSize > 0) {
+    std::wstring etagWstr(etagSize / sizeof(wchar_t), L'\0');
+    if (WinHttpQueryHeaders(hRequest,
+                            WINHTTP_QUERY_ETAG,
+                            WINHTTP_HEADER_NAME_BY_INDEX,
+                            etagWstr.data(),
+                            &etagSize,
+                            WINHTTP_NO_HEADER_INDEX)) {
+      etagWstr.resize(etagSize / sizeof(wchar_t));
+      while (!etagWstr.empty() && etagWstr.back() == L'\0') {
+        etagWstr.pop_back();
+      }
+      download->etag = WstringToUtf8(etagWstr);
+    }
+  }
+
   // Pre-allocate memory using Content-Length header if available
   DWORD contentLength = 0;
   DWORD clSize = sizeof(contentLength);

@@ -251,7 +251,7 @@ class ObjectBrowserImpl : public ObjectBrowser {
           int names_i = (*filtered_names_indices_)[i];
           const std::string& name = all_names_.get(names_i);
           ImGui::IdGuard cid(name, names_i);
-          DrawItem(name, all_names_.IsReadonly(i), result);
+          DrawItem(name, all_names_.IsReadonly(names_i), result);
         }
       }
     } else {

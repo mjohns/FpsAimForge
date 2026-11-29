@@ -36,7 +36,13 @@ glm::vec2 GetRandomPositionOnCircle(float radius, Random& rand) {
 }
 
 glm::vec2 GetRandomPositionInCircle(float min_radius, float max_radius, Random& rand) {
-  return GetRandomPositionOnCircle(rand.GetInRange(min_radius, max_radius), rand);
+  float min_r = std::max(0.0f, min_radius);
+  float max_r = std::max(0.0f, max_radius);
+  if (min_r > max_r) {
+    std::swap(min_r, max_r);
+  }
+  float r = std::sqrt(rand.GetInRange(min_r * min_r, max_r * max_r));
+  return GetRandomPositionOnCircle(r, rand);
 }
 
 glm::vec2 GetRandomPositionInRectangle(float width, float height, Random& rand) {
@@ -55,6 +61,9 @@ glm::vec2 GetRandomPositionInRectangle(
     inner_width = width;
   }
 
+  inner_width = std::clamp(inner_width, 0.0f, std::max(0.0f, width));
+  inner_height = std::clamp(inner_height, 0.0f, std::max(0.0f, height));
+
   float top_width = width;
   float top_height = height - inner_height;
 
@@ -63,7 +72,11 @@ glm::vec2 GetRandomPositionInRectangle(
 
   float top_area = top_width * top_height;
   float side_area = side_width * side_height;
-  float top_percent = top_area / (top_area + side_area);
+  float total_area = top_area + side_area;
+  if (total_area <= 0.0f) {
+    return GetRandomPositionInRectangle(width, height, rand);
+  }
+  float top_percent = top_area / total_area;
   if (rand.FlipCoin(top_percent)) {
     // Place in top.
     glm::vec2 p = GetRandomPositionInRectangle(top_width, top_height, rand);
@@ -302,7 +315,7 @@ std::optional<float> GetPillMissedShotDistance(const glm::vec3& camera_position,
   glm::vec3 intersection_point = camera_position + look_at * plane_distance;
 
   // Adjust z of poisiton to be closest to hit along the pill's center line.
-  float height_half = pill_height / 2.0f;
+  float height_half = std::max(0.0f, pill_height / 2.0f);
 
   glm::vec3 center_position = position;
   center_position.z = intersection_point.z;

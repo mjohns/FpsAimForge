@@ -144,10 +144,11 @@ class GuideViewer {
       auto lid = loop_id.Get("Guide");
       ImGui::TableNextColumn();
       if (ImGui::Selectable(std::format("{} {}", icons::kMap, guide))) {
-        result->selected_guide = guide;
         bool exists = app_.guide_manager().GetGuide(guide).has_value();
         if (!exists) {
           notification_popup_.NotifyOpen(std::format("Guide \"{}\" does not exist.", guide));
+        } else {
+          result->selected_guide = guide;
         }
       }
     }

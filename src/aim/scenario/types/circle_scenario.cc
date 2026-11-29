@@ -43,7 +43,8 @@ class CircleScenario : public BaseScenario {
       initial_position_.x *= stretch_x;
     }
 
-    glm::vec3 look_at_pos = WallPositionToWorldPosition(initial_position_, 2.0f, params.def.room());
+    glm::vec3 look_at_pos = WallPositionToWorldPosition(
+        initial_position_, 2.0f, params.def.room(), wall_.GetRegionLength(c_.depth()));
     camera_.SetPitchYawLookingAtPoint(look_at_pos);
 
     going_clockwise_ = def_.circle_def().rotate_clockwise();

@@ -329,7 +329,7 @@ class HomeScreen : public UiScreen {
       std::string scenario_name = current_scenario ? current_scenario->name : "";
       HandleDefaultScenarioEvents(event, user_is_typing, scenario_name);
 
-      if (event.key.key == SDLK_ESCAPE) {
+      if (IsEscapeKeyDown(event)) {
         state_.scenario_run_option = ScenarioRunOption::RESUME_CURRENT;
       }
     }

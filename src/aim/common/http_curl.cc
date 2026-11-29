@@ -16,14 +16,26 @@ size_t WriteStringCallback(void* contents, size_t size, size_t nmemb, void* user
   return total_size;
 }
 
+struct HeaderCallbackState {
+  std::string* content;
+  std::string* etag;
+};
+
 size_t HeaderCallback(char* buffer, size_t size, size_t nitems, void* userdata) {
   size_t total_size = size * nitems;
   std::string header(buffer, total_size);
-  std::string* etag_out = static_cast<std::string*>(userdata);
+  auto* state = static_cast<HeaderCallbackState*>(userdata);
+
+  if (header.starts_with("HTTP/")) {
+    // Reset body and ETag when starting a new response (e.g., after a redirect).
+    state->content->clear();
+    state->etag->clear();
+    return total_size;
+  }
 
   std::optional<std::string> maybe_etag = ParseEtagFromHeader(header);
   if (maybe_etag) {
-    *etag_out = *maybe_etag;
+    *state->etag = *maybe_etag;
   }
   return total_size;
 }
@@ -52,8 +64,9 @@ bool DownloadFile(const std::string& url,
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &download->content);
 
   std::string new_etag;
+  HeaderCallbackState header_state{&download->content, &new_etag};
   curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, HeaderCallback);
-  curl_easy_setopt(curl, CURLOPT_HEADERDATA, &new_etag);
+  curl_easy_setopt(curl, CURLOPT_HEADERDATA, &header_state);
 
   // Accept compressed encodings in the response.
   curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");

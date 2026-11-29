@@ -151,12 +151,11 @@ void BaseEditorScreen::DrawTopBar() {
 }
 
 bool BaseEditorScreen::Save() {
+  absl::StripAsciiWhitespace(name_.mutable_relative_name());
   if (name_.bundle_name().size() == 0 || name_.relative_name().size() == 0) {
     SetErrorMessage("Missing name");
     return false;
   }
-
-  absl::StripAsciiWhitespace(name_.mutable_relative_name());
 
   NameInfo name_info = GetNameInfo(name_.full_name());
   if (name_info.HasDynamicSuffix()) {
