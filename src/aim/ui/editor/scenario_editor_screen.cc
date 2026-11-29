@@ -116,10 +116,10 @@ class ImportScenarioDialog {
             *result.mutable_centering_def() = import_def->centering_def();
             break;
           case ScenarioDef::kBarrelDef:
-            *result.mutable_centering_def() = import_def->centering_def();
+            *result.mutable_barrel_def() = import_def->barrel_def();
             break;
           case ScenarioDef::kLinearDef:
-            *result.mutable_centering_def() = import_def->centering_def();
+            *result.mutable_linear_def() = import_def->linear_def();
             break;
           case ScenarioDef::kAngleStrafeDef:
             *result.mutable_angle_strafe_def() = import_def->angle_strafe_def();
@@ -335,15 +335,13 @@ class ScenarioEditorScreen : public UiScreen {
 
       ImGui::EndPopup();
     }
-    if (ImGui::SelectableButton(icons::kMoreVert)) {
+    if (ImGui::MenuButton()) {
       ImGui::OpenPopup(advanced_menu_id);
     }
   }
 
   void DrawNameEntryInputs() {
-    float width = ImGui::CalcTextSize(name_.bundle_name().c_str()).x;
-    ImGui::SimpleDropdown(
-        "BundlePicker", name_.mutable_bundle_name(), bundle_names_, width + char_x_ * 3);
+    ImGui::SimpleDropdown("BundlePicker", name_.mutable_bundle_name(), bundle_names_);
 
     ImGui::SameLine();
     auto available_size = ImGui::GetContentRegionAvail();
@@ -353,9 +351,7 @@ class ScenarioEditorScreen : public UiScreen {
 
   void DrawScreen() override {
     ImGui::IdGuard cid("ScenarioEditor");
-    ImVec2 char_size = ImGui::CalcTextSize("A");
-    char_size_ = char_size;
-    char_x_ = char_size_.x;
+    char_x_ = ImGui::GetDefaultCharSizeX();
 
     if (editing_room_) {
       DrawTopBarWindow();
@@ -494,13 +490,12 @@ class ScenarioEditorScreen : public UiScreen {
         ImGui::TextDisabledFmt("{}", MaybeIntToString(referenced_scenario_->duration_seconds(), 1));
       }
     } else {
-      float duration_seconds = FirstGreaterThanZero(def_.duration_seconds(), 45);
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Duration");
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(char_x_ * 12);
-      ImGui::InputFloat("##DurationSeconds", &duration_seconds, 5, 5, "%.0f");
-      def_.set_duration_seconds(duration_seconds);
+      ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Duration")
+                          .set_default(45)
+                          .set_min(5)
+                          .set_step(5, 5)
+                          .set_width(char_x_ * 12),
+                      PROTO_INT_FIELD(ScenarioDef, &def_, duration_seconds));
     }
 
     ImGui::SpacedSeparator();
@@ -520,12 +515,9 @@ class ScenarioEditorScreen : public UiScreen {
 
     ImGui::SpacedSeparator();
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Shot type");
-    ImGui::SameLine();
     if (def_.has_reference_def()) {
       bool has_shot_type = def_.reference_def().has_shot_type();
-      ImGui::Checkbox("##OverrideShotType", &has_shot_type);
+      ImGui::InputBool("Shot type", CreateBoolField(&has_shot_type));
       if (has_shot_type) {
         ImGui::Indent();
         DrawShotTypeEditor(*def_.mutable_reference_def()->mutable_shot_type());
@@ -534,6 +526,9 @@ class ScenarioEditorScreen : public UiScreen {
         def_.mutable_reference_def()->clear_shot_type();
       }
     } else {
+      ImGui::AlignTextToFramePadding();
+      ImGui::Text("Shot type");
+      ImGui::SameLine();
       DrawShotTypeEditor(*def_.mutable_shot_type());
     }
 
@@ -562,10 +557,8 @@ class ScenarioEditorScreen : public UiScreen {
 
     if (def_.has_reference_def()) {
       bool has_level_overrides = def_.has_level_overrides();
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Override referenced scenario's levels?");
-      ImGui::SameLine();
-      ImGui::Checkbox("##LevelOverridesCheck", &has_level_overrides);
+      ImGui::InputBool("Override referenced scenario's levels?",
+                       CreateBoolField(&has_level_overrides));
       ImGui::SpacedSeparator();
       if (has_level_overrides) {
         ImGui::Indent();
@@ -606,11 +599,8 @@ class ScenarioEditorScreen : public UiScreen {
     }
     ImGui::BeginChild("DescriptionTab");
     if (is_ref) {
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Override referenced scenario's description?");
-      ImGui::SameLine();
       bool has_desc = def_.reference_def().has_description();
-      ImGui::Checkbox("##OverrideDescCheck", &has_desc);
+      ImGui::InputBool("Override referenced scenario's description?", CreateBoolField(&has_desc));
       ImGui::SpacedSeparator();
       if (has_desc) {
         auto available_size = ImGui::GetContentRegionAvail();
@@ -691,10 +681,8 @@ class ScenarioEditorScreen : public UiScreen {
       ImGui::BeginChild("TargetLocationContent");
 
       bool use_target_placement = strat->has();
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Set initial target location");
-      ImGui::SameLine();
-      bool changed = ImGui::Checkbox("##UseTargetPlacement", &use_target_placement);
+      bool changed =
+          ImGui::InputBool("Set initial target location", CreateBoolField(&use_target_placement));
       ImGui::SpacedSeparator();
       if (use_target_placement) {
         DrawTargetPlacementStrategyEditor("Placement", strat->get_mutable());
@@ -773,9 +761,7 @@ class ScenarioEditorScreen : public UiScreen {
     auto maybe_compare_def = app_.scenario_manager().GetEvaluatedScenarioDef(comparison_scenario_);
     if (!maybe_compare_def) {
       if (comparison_scenario_.empty()) {
-        ImGui::BeginDisabled();
-        ImGui::Text("Enter name of a different scenario to view definition and compare.");
-        ImGui::EndDisabled();
+        ImGui::TextDisabled("Enter name of a different scenario to view definition and compare.");
       }
       return;
     }
@@ -964,7 +950,6 @@ class ScenarioEditorScreen : public UiScreen {
   TargetManager target_manager_;
   Theme theme_;
   float char_x_ = 0;
-  ImVec2 char_size_{};
 
   std::vector<std::string> bundle_names_;
   std::optional<ResourceName> original_name_;

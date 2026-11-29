@@ -39,14 +39,11 @@ void DrawWallArcEditor(WallArcScenarioDef& d) {
   ImGui::AlignTextToFramePadding();
   ImGui::Text("Height range");
   ImGui::SameLine();
-  bool use_range = d.has_height_jitter();
-  ImGui::Checkbox("##UseRange", &use_range);
-  if (use_range) {
-    ImGui::SameLine();
-    DrawRegionLengthEditor("Height range", RegionLength::kYPercentValue, d.mutable_height_jitter());
-  } else {
-    d.clear_height_jitter();
-  }
+  DrawOptionalRegionLengthEditor(
+      "Height range",
+      RegionLength::kYPercentValue,
+      PROTO_PTR_FIELD(RegionLength, WallArcScenarioDef, &d, height_jitter),
+      0);
 
   ImGui::InputBool("Reflect", PROTO_BOOL_FIELD(WallArcScenarioDef, &d, reflect));
   ImGui::SameLine();
@@ -92,8 +89,7 @@ void DrawCircleEditor(CircleScenarioDef& d) {
       "The radius will change to this value over the duration of the scenario (or until "
       "direction change)");
 
-  ImGui::InputFloat(ImGui::InputFloatParams("StartDegrees")
-                        .set_label("Start degrees")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Start degrees")
                         .set_step(5, 30)
                         .set_width(char_x * 10),
                     PROTO_FLOAT_FIELD(CircleScenarioDef, &d, start_degrees));
@@ -112,16 +108,14 @@ void DrawCircleEditor(CircleScenarioDef& d) {
 
   ImGui::SpacedSeparator();
 
-  ImGui::InputFloat(ImGui::InputFloatParams("StretchY")
-                        .set_label("Stretch Y")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Stretch Y")
                         .set_step(0.05, 0.1)
                         .set_default(0.8)
                         .set_min(0.1)
                         .set_is_optional()
                         .set_width(char_x * 10),
                     PROTO_FLOAT_FIELD(CircleScenarioDef, &d, stretch_y));
-  ImGui::InputFloat(ImGui::InputFloatParams("StretchX")
-                        .set_label("Stretch X")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Stretch X")
                         .set_step(0.05, 0.1)
                         .set_default(0.8)
                         .set_min(0.1)
@@ -140,8 +134,7 @@ void DrawCircleEditor(CircleScenarioDef& d) {
 }
 
 void DrawWallWanderProfile(float char_x, WallWanderProfile* p) {
-  ImGui::InputJitteredFloat(ImGui::InputFloatParams("TimeBetweenTurns")
-                                .set_label("Time between turns")
+  ImGui::InputJitteredFloat(ImGui::InputFloatParams::WithLabelAsId("Time between turns")
                                 .set_step(0.1, 2)
                                 .set_min(0.1)
                                 .set_default(2)
@@ -150,8 +143,7 @@ void DrawWallWanderProfile(float char_x, WallWanderProfile* p) {
   ImGui::SameLine();
   ImGui::HelpMarker("The amount of time to turn in a single direction before switching.");
 
-  ImGui::InputJitteredFloat(ImGui::InputFloatParams("TurnRate")
-                                .set_label("Turn rate")
+  ImGui::InputJitteredFloat(ImGui::InputFloatParams::WithLabelAsId("Turn rate")
                                 .set_step(10, 30)
                                 .set_default(300)
                                 .set_min(0)
@@ -223,8 +215,7 @@ void DrawBarrelEditor(ScenarioDef& def) {
     return;
   }
 
-  ImGui::InputFloat(ImGui::InputFloatParams("DirectionRadiusPercent")
-                        .set_label("Redirect to percent of center")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Redirect to percent of center")
                         .set_step(1, 5)
                         .set_min(1)
                         .set_default(40)
@@ -341,8 +332,7 @@ void DrawAngleStrafeProfile(float char_x, AngleStrafeProfile* p) {
                             PROTO_JITTERED_FIELD(AngleStrafeProfile, p, angle));
 
   if (p->angle() > 0 || p->angle_jitter() > 0) {
-    ImGui::InputFloat(ImGui::InputFloatParams("DirectionChangePercent")
-                          .set_label("Direction change chance")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Direction change chance")
                           .set_step(1, 5)
                           .set_range(0, 100)
                           .set_default(50)
@@ -433,8 +423,7 @@ void DrawCenteringEditor(CenteringScenarioDef& c) {
 
   if (use_angle) {
     ImGui::Indent();
-    ImGui::InputJitteredFloat(ImGui::InputFloatParams("Angle")
-                                  .set_label("Angle degrees")
+    ImGui::InputJitteredFloat(ImGui::InputFloatParams::WithLabelAsId("Angle degrees")
                                   .set_step(1, 5)
                                   .set_width(char_x * 12),
                               PROTO_JITTERED_FIELD(CenteringScenarioDef, &c, angle));
@@ -526,8 +515,7 @@ void DrawShotTypeEditor(ShotType& s) {
   }
 
   if (type == ShotType::kPoke) {
-    ImGui::InputFloat(ImGui::InputFloatParams("PokeKillTime")
-                          .set_label("Poke kill time")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Poke kill time")
                           .set_step(0.01, 0.1)
                           .set_min(0.01)
                           .set_default(0.1)
@@ -537,8 +525,7 @@ void DrawShotTypeEditor(ShotType& s) {
   }
 
   if (type == ShotType::kClickMulti) {
-    ImGui::InputInt(ImGui::InputIntParams("ClickCount")
-                        .set_label("Clicks to kill")
+    ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Clicks to kill")
                         .set_step(1, 2)
                         .set_min(2)
                         .set_default(3)
@@ -581,10 +568,7 @@ void DrawShotTypeEditor(ShotType& s) {
     ImGui::HelpMarker("The amount of time in seconds after shooting before you can shoot again");
 
     bool has_reload = s.has_reload();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Reload");
-    ImGui::SameLine();
-    ImGui::Checkbox("##ReloadCheckbox", &has_reload);
+    ImGui::InputBool("Reload", CreateBoolField(&has_reload));
     ImGui::SameLine();
     ImGui::HelpMarker(
         "There is no accuracy penalty but you will have to reload if you miss too many consecutive "
@@ -628,8 +612,7 @@ void DrawShotTypeEditor(ShotType& s) {
   }
 
   if (type == ShotType::kTrackingKill) {
-    ImGui::InputFloat(ImGui::InputFloatParams("HealthSeconds")
-                          .set_label("Health time")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Health time")
                           .set_step(0.01, 0.1)
                           .set_min(0.01)
                           .set_default(0.4)
@@ -638,8 +621,7 @@ void DrawShotTypeEditor(ShotType& s) {
     ImGui::SameLine();
     ImGui::HelpMarker("The amount of time in seconds to kill the target.");
 
-    ImGui::InputFloat(ImGui::InputFloatParams("HealthRegenRate")
-                          .set_label("Health regen rate")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Health regen rate")
                           .set_step(0.1, 0.5)
                           .set_min(0.1)
                           .set_default(1)
@@ -912,10 +894,7 @@ void DrawReferenceEditor(ScenarioDef& def,
 
   if (app != nullptr) {
     bool has_room = r.has_room();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Change room");
-    ImGui::SameLine();
-    ImGui::Checkbox("##OverrideRoomCheck", &has_room);
+    ImGui::InputBool("Change room", CreateBoolField(&has_room));
     if (has_room) {
       if (!r.has_room()) {
         // Initialize room

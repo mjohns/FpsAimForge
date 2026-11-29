@@ -52,14 +52,13 @@ void DrawOrderListEditor(const std::string& type_name,
   int insert_at_i = -1;
   for (int i = 0; i < order_list->size(); ++i) {
     ImGui::IdGuard lid("Order", i);
-    u32 number = order_list->at(i);
-    u32 step = 1;
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text(type_name);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(char_x * 8);
-    ImGui::InputScalar("##OrderItemInput", ImGuiDataType_U32, &number, &step, nullptr, "%u");
-    number = std::min<u32>(number, profile_list->size() - 1);
+    int number = order_list->at(i);
+    int max_index = std::max<int>(0, profile_list->size() - 1);
+    ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId(type_name)
+                        .set_step(1, 1)
+                        .set_range(0, max_index)
+                        .set_width(char_x * 8),
+                    CreateIntField(&number));
     order_list->Set(i, number);
 
     const char* item_menu_id = "order_list_item_menu";
@@ -85,7 +84,7 @@ void DrawOrderListEditor(const std::string& type_name,
       auto& profile = profile_list->at(number);
       if (profile.info().description().size() > 0) {
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", profile.info().description().c_str());
+        ImGui::TextDisabled(profile.info().description());
       }
     }
   }
@@ -110,15 +109,13 @@ void DrawProfileList(const std::string& id,
   float char_x = ImGui::GetDefaultCharSizeX();
 
   std::string lower_type_name = absl::AsciiStrToLower(type_name);
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextFmt("Explicit {} selection order", lower_type_name);
 
   ProfileListInfo* profile_list_info = profile_list_info_field.get_mutable();
   google::protobuf::RepeatedField<int>* order_list = profile_list_info->mutable_explicit_order();
 
   bool use_order = order_list->size() > 0;
-  ImGui::SameLine();
-  ImGui::Checkbox("##UseOrder", &use_order);
+  ImGui::InputBool(std::format("Explicit {} selection order", lower_type_name),
+                   CreateBoolField(&use_order));
   ImGui::SameLine();
   ImGui::HelpMarker(
       "Specify the order in which profiles should be selected. 0, 1 means alternate between "
@@ -135,10 +132,8 @@ void DrawProfileList(const std::string& id,
 
   google::protobuf::RepeatedField<int>* start_order_list = profile_list_info->mutable_start_order();
   bool has_start_order = start_order_list->size() > 0;
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextFmt("Initial {} selection order", lower_type_name);
-  ImGui::SameLine();
-  ImGui::Checkbox("##HasStartOrder", &has_start_order);
+  ImGui::InputBool(std::format("Initial {} selection order", lower_type_name),
+                   CreateBoolField(&has_start_order));
   ImGui::SameLine();
   ImGui::HelpMarker(
       "Specify an explicit initial order of profiles to select. After these profiles are "
@@ -207,28 +202,22 @@ void DrawProfileList(const std::string& id,
 
     ImGui::Indent();
     if (use_weights) {
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Selection weight");
-      ImGui::SameLine();
-      int weight = p->info().weight();
-      if (!p->info().has_weight() && all_missing_weight) {
-        weight = 1;
+      auto weight_params = ImGui::InputFloatParams::WithLabelAsId("Selection weight")
+                               .set_step(1, 5)
+                               .set_min(0)
+                               .set_width(char_x * 10);
+      if (all_missing_weight) {
+        weight_params.set_default(1);
       }
-      ImGui::SetNextItemWidth(char_x * 10);
-      ImGui::InputInt("##WeightInput", &weight, 1, 5);
-      if (weight < 0) {
-        weight = 0;
-      }
-      p->mutable_info()->set_weight(weight);
+      ImGui::InputFloat(weight_params, PROTO_FLOAT_FIELD(ProfileInfo, p->mutable_info(), weight));
 
       if (total_weight > 0) {
         ImGui::SameLine();
-        float weight_percent = (weight / total_weight) * 100;
+        float weight_percent = (p->info().weight() / total_weight) * 100;
         ImGui::TextDisabled("%.0f%%", weight_percent);
       }
 
-      ImGui::InputInt(ImGui::InputIntParams("NextProfile")
-                          .set_label("Next profile")
+      ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Next profile")
                           .set_step(1, 2)
                           .set_min(0)
                           .set_default(1)
@@ -273,8 +262,7 @@ void DrawProfileList(const std::string& id,
         p->mutable_info()->clear_fallback_next_profile();
       }
 
-      ImGui::InputInt(ImGui::InputIntParams("MinSelectionGap")
-                          .set_label("Selection gap")
+      ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Selection gap")
                           .set_step(1, 2)
                           .set_min(1)
                           .set_default(2)
@@ -317,7 +305,7 @@ void DrawProfileList(const std::string& id,
     *profile_list->Add() = (*profile_list)[copy_i];
   }
 
-  if (ImGui::Button(std::format("Add {}", lower_type_name).c_str())) {
+  if (ImGui::Button(std::format("Add {}", lower_type_name))) {
     auto* item = profile_list->Add();
     if (use_weights) {
       item->mutable_info()->set_weight(1);
