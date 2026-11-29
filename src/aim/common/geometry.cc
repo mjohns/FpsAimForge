@@ -127,34 +127,41 @@ bool IntersectRayCylinder(const glm::vec3& mid_point,
                           const glm::vec3& direction,
                           float* intersection_distance,
                           float* intersection_height) {
-  glm::vec3 cylinder_front = glm::normalize(mid_point - origin);
-  glm::vec3 cylinder_x = glm::normalize(glm::cross(cylinder_front, cylinder_up));
+  float up_len = glm::length(cylinder_up);
+  if (up_len <= 1e-6f || radius < 0.0f) {
+    return false;
+  }
+  glm::vec3 axis = cylinder_up / up_len;
+  glm::vec3 oc = origin - mid_point;
 
-  glm::mat4 rotation = MakeCoordinateSystemTransform(cylinder_x, cylinder_front, cylinder_up);
-  glm::mat4 transform(1.f);
-  transform = glm::translate(transform, mid_point * -1.0f);
-  transform = rotation * transform;
+  float d_dot_a = glm::dot(direction, axis);
+  float oc_dot_a = glm::dot(oc, axis);
+  glm::vec3 d_perp = direction - d_dot_a * axis;
+  glm::vec3 oc_perp = oc - oc_dot_a * axis;
 
-  glm::vec3 transformed_origin = transform * glm::vec4(origin, 1.0f);
-  glm::vec3 transformed_direction = rotation * glm::vec4(direction, 1.0f);
-
-  float plane_distance;
-  bool has_plane_intersection = glm::intersectRayPlane(transformed_origin,
-                                                       transformed_direction,
-                                                       glm::vec3(0, 0, 0),
-                                                       glm::vec3(0, -1, 0),
-                                                       plane_distance);
-  if (!has_plane_intersection) {
+  float a = glm::dot(d_perp, d_perp);
+  if (a <= 1e-8f) {
     return false;
   }
 
-  glm::vec3 intersection_point = transformed_origin + transformed_direction * plane_distance;
-  if (abs(intersection_point.x) > radius) {
+  float hb = glm::dot(oc_perp, d_perp);
+  float c = glm::dot(oc_perp, oc_perp) - radius * radius;
+  float disc = hb * hb - a * c;
+  if (disc < 0.0f) {
     return false;
   }
-  *intersection_height = intersection_point.z;
-  // TODO: Calculate actual distance on the cylinder.
-  *intersection_distance = plane_distance;
+
+  float sqrt_disc = std::sqrt(disc);
+  float t = (-hb - sqrt_disc) / a;
+  if (t < 0.0f) {
+    t = (-hb + sqrt_disc) / a;
+    if (t < 0.0f) {
+      return false;
+    }
+  }
+
+  *intersection_distance = t;
+  *intersection_height = oc_dot_a + t * d_dot_a;
   return true;
 }
 
@@ -162,42 +169,56 @@ bool IntersectRayPill(const Pill& pill,
                       const glm::vec3& origin,
                       const glm::vec3& direction,
                       float* intersection_distance) {
-  float cylinder_intersection_distance;
-  float cylinder_intersection_height;
-  bool has_cylinder_hit = IntersectRayCylinder(pill.position,
-                                               pill.up,
-                                               pill.radius,
-                                               origin,
-                                               direction,
-                                               &cylinder_intersection_distance,
-                                               &cylinder_intersection_height);
-  if (!has_cylinder_hit) {
-    return false;
-  }
-
   float full_pill_height = pill.height;
   float diameter = pill.radius * 2.0f;
   if (diameter >= full_pill_height) {
     return IntersectRaySphere(pill.position, pill.radius, origin, direction, intersection_distance);
   }
-  float cylinder_height = (full_pill_height - diameter) * 0.5;
 
-  if (abs(cylinder_intersection_height) <= cylinder_height) {
-    // Intersecting with cylinder portion of pill.
-    *intersection_distance = cylinder_intersection_distance;
-    return true;
+  float up_len = glm::length(pill.up);
+  if (up_len <= 1e-6f) {
+    return IntersectRaySphere(pill.position, pill.radius, origin, direction, intersection_distance);
+  }
+  glm::vec3 axis = pill.up / up_len;
+  float half_cylinder_height = (full_pill_height - diameter) * 0.5f;
+
+  bool hit = false;
+  float best_distance = 0.0f;
+  auto record_hit = [&](float dist) {
+    if (!hit || dist < best_distance) {
+      hit = true;
+      best_distance = dist;
+    }
+  };
+
+  float cylinder_intersection_distance = 0.0f;
+  float cylinder_intersection_height = 0.0f;
+  if (IntersectRayCylinder(pill.position,
+                           axis,
+                           pill.radius,
+                           origin,
+                           direction,
+                           &cylinder_intersection_distance,
+                           &cylinder_intersection_height)) {
+    if (std::abs(cylinder_intersection_height) <= half_cylinder_height) {
+      record_hit(cylinder_intersection_distance);
+    }
   }
 
-  // Do a broad check to see if it could possible even pass through sphere portion.
-  if (abs(cylinder_intersection_height) > (cylinder_height + pill.radius + 5)) {
-    // Too far to hit sphere.
-    return false;
+  float cap_distance = 0.0f;
+  glm::vec3 top_sphere = pill.position + axis * half_cylinder_height;
+  if (IntersectRaySphere(top_sphere, pill.radius, origin, direction, &cap_distance)) {
+    record_hit(cap_distance);
+  }
+  glm::vec3 bottom_sphere = pill.position - axis * half_cylinder_height;
+  if (IntersectRaySphere(bottom_sphere, pill.radius, origin, direction, &cap_distance)) {
+    record_hit(cap_distance);
   }
 
-  float tip_offset = cylinder_intersection_height > 0 ? cylinder_height : -1 * cylinder_height;
-  glm::vec3 sphere_position = pill.position + pill.up * tip_offset;
-
-  return IntersectRaySphere(sphere_position, pill.radius, origin, direction, intersection_distance);
+  if (hit) {
+    *intersection_distance = best_distance;
+  }
+  return hit;
 }
 
 bool IntersectRaySphere(const glm::vec3& position,

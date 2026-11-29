@@ -43,6 +43,7 @@ BaseEditorScreen::BaseEditorScreen(ObjectType type, const BaseEditorOptions& opt
 
   is_new_ = opts.is_new;
 
+  std::string source_base_name;
   if (opts.name.empty()) {
     if (!is_new_) {
       assert(false && "Missing name for existing item");
@@ -54,9 +55,11 @@ BaseEditorScreen::BaseEditorScreen(ObjectType type, const BaseEditorOptions& opt
         std::format("{} New {}", default_writable_bundle_name, ObjectTypeToString(type_)));
   } else {
     original_name_info_ = GetNameInfo(opts.name);
+    source_base_name = original_name_info_.base_name;
     // Make sure the bundle is writable.
     if (app_.bundle_manager().IsBundleReadonly(original_name_info_.GetBundleName())) {
       original_name_info_.SetBundleName(default_writable_bundle_name);
+      is_new_ = true;
     }
   }
   if (opts.force_bundle_name.size() > 0) {
@@ -65,29 +68,32 @@ BaseEditorScreen::BaseEditorScreen(ObjectType type, const BaseEditorOptions& opt
 
   // Don't edit with dynamic suffix in the name.
   std::string base_name = original_name_info_.base_name;
-  original_name_ = ResourceName::Parse(base_name);
-  name_ = *original_name_;
+  name_ = ResourceName::Parse(base_name);
+  if (!is_new_) {
+    original_name_ = name_;
+  }
 
-  if (is_new_) {
+  if (source_base_name.empty()) {
     return;
   }
   if (type_ == ObjectType::GUIDE) {
-    auto initial_guide = app_.guide_manager().GetGuide(base_name);
+    auto initial_guide = app_.guide_manager().GetGuide(source_base_name);
     if (initial_guide) {
       original_guide_ = initial_guide->def;
       updated_guide_ = original_guide_;
-    } else {
-      notification_popup_.NotifyOpen(std::format("Guide \"{}\" does not exist.", base_name));
+    } else if (!is_new_) {
+      notification_popup_.NotifyOpen(std::format("Guide \"{}\" does not exist.", source_base_name));
       exit_after_notification_ = true;
     }
   }
   if (type_ == ObjectType::PLAYLIST) {
-    auto initial_playlist = app_.playlist_manager().GetPlaylist(base_name);
+    auto initial_playlist = app_.playlist_manager().GetPlaylist(source_base_name);
     if (initial_playlist) {
       original_playlist_ = initial_playlist->def();
       updated_playlist_ = original_playlist_;
-    } else {
-      notification_popup_.NotifyOpen(std::format("Playlist \"{}\" does not exist.", base_name));
+    } else if (!is_new_) {
+      notification_popup_.NotifyOpen(
+          std::format("Playlist \"{}\" does not exist.", source_base_name));
       exit_after_notification_ = true;
     }
   }
@@ -162,7 +168,8 @@ bool BaseEditorScreen::Save() {
     return false;
   }
 
-  bool is_rename = original_name_.has_value() && original_name_->full_name() != name_.full_name();
+  bool is_rename =
+      !is_new_ && original_name_.has_value() && original_name_->full_name() != name_.full_name();
   if (is_rename || is_new_) {
     // Make sure new name is not taken.
     if (ItemExists(name_.full_name(), type_, app_)) {

@@ -117,10 +117,11 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
                         PROTO_FLOAT_FIELD(CylinderRoom, cylinder, width));
       cylinder->clear_width_degrees();
       float perimeter = cylinder->radius() * glm::two_pi<float>();
-      current_width_degrees = cylinder->width() / perimeter;
+      current_width_degrees = perimeter > 0 ? (cylinder->width() / perimeter) * 360.0f : 0.0f;
     }
 
     ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Radius")
+                          .set_min(1)
                           .set_step(1, 10)
                           .set_width(char_x * 12),
                       PROTO_FLOAT_FIELD(CylinderRoom, cylinder, radius));
