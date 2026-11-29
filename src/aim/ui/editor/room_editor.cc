@@ -38,7 +38,6 @@ float GetDefaultSideAngleForDegrees(float degrees) {
 }
 
 void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
-  ImGuiComboFlags combo_flags = 0;
   float char_x = ImGui::GetDefaultCharSizeX();
 
   auto type = room.type_case();
@@ -57,93 +56,82 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
   }
 
   if (room.type_case() == Room::kSimpleRoom) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Width");
-    ImGui::SameLine();
-    float width = room.simple_room().width();
-    ImGui::SetNextItemWidth(char_x * 12);
-    ImGui::InputFloat("##RoomWidth", &width, 1, 25, "%.0f");
-    room.mutable_simple_room()->set_width(width);
+    SimpleRoom* simple = room.mutable_simple_room();
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Width")
+                          .set_step(1, 25)
+                          .set_width(char_x * 12),
+                      PROTO_FLOAT_FIELD(SimpleRoom, simple, width));
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Height");
-    ImGui::SameLine();
-    float height = room.simple_room().height();
-    ImGui::SetNextItemWidth(char_x * 12);
-    ImGui::InputFloat("##RoomHeight", &height, 1, 25, "%.0f");
-    room.mutable_simple_room()->set_height(height);
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Height")
+                          .set_step(1, 25)
+                          .set_width(char_x * 12),
+                      PROTO_FLOAT_FIELD(SimpleRoom, simple, height));
 
     ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Depth")
                           .set_is_optional()
                           .set_default(400)
                           .set_step(1, 10)
                           .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(SimpleRoom, room.mutable_simple_room(), depth));
+                      PROTO_FLOAT_FIELD(SimpleRoom, simple, depth));
     ImGui::SameLine();
     ImGui::HelpMarker("If set the room will have a fixed depth and the back wall will be drawn");
   }
 
   if (room.type_case() == Room::kBarrelRoom) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Radius");
-    ImGui::SameLine();
-    float radius = room.barrel_room().radius();
-    ImGui::SetNextItemWidth(char_x * 12);
-    ImGui::InputFloat("##RoomRadius", &radius, 1, 5, "%.0f");
-    room.mutable_barrel_room()->set_radius(radius);
+    BarrelRoom* barrel = room.mutable_barrel_room();
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Radius")
+                          .set_step(1, 5)
+                          .set_width(char_x * 12),
+                      PROTO_FLOAT_FIELD(BarrelRoom, barrel, radius));
   }
 
   if (room.type_case() == Room::kCylinderRoom) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Height");
-    ImGui::SameLine();
-    float height = room.cylinder_room().height();
-    ImGui::SetNextItemWidth(char_x * 12);
-    ImGui::InputFloat("##RoomHeight", &height, 1, 10, "%.0f");
+    CylinderRoom* cylinder = room.mutable_cylinder_room();
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Height")
+                          .set_step(1, 10)
+                          .set_width(char_x * 12),
+                      PROTO_FLOAT_FIELD(CylinderRoom, cylinder, height));
 
-    bool use_width_degrees = room.cylinder_room().width_degrees() > 0;
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Width as degrees");
-    ImGui::SameLine();
-    ImGui::Checkbox("##WidthPercentCheckbox", &use_width_degrees);
+    bool use_width_degrees = cylinder->width_degrees() > 0;
+    ImGui::InputBool("Width as degrees", CreateBoolField(&use_width_degrees));
 
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Width");
     ImGui::SameLine();
     float current_width_degrees = 0;
     if (use_width_degrees) {
-      ImGui::InputFloat(
-          ImGui::InputFloatParams("WidthDegrees").set_min(1).set_default(90).set_step(1, 5),
-          PROTO_FLOAT_FIELD(CylinderRoom, room.mutable_cylinder_room(), width_degrees));
-      room.mutable_cylinder_room()->clear_width();
-      current_width_degrees = room.cylinder_room().width_degrees();
+      ImGui::InputFloat(ImGui::InputFloatParams("WidthDegrees")
+                            .set_min(1)
+                            .set_default(90)
+                            .set_step(1, 5)
+                            .set_width(char_x * 12),
+                        PROTO_FLOAT_FIELD(CylinderRoom, cylinder, width_degrees));
+      cylinder->clear_width();
+      current_width_degrees = cylinder->width_degrees();
     } else {
-      float width = FirstGreaterThanZero(room.cylinder_room().width(), 100);
-      ImGui::SetNextItemWidth(char_x * 12);
-      ImGui::InputFloat("##Width", &width, 1, 10, "%.0f");
-      room.mutable_cylinder_room()->set_width(width);
-      room.mutable_cylinder_room()->clear_width_degrees();
-      float perimeter = room.cylinder_room().radius() * glm::two_pi<float>();
-      current_width_degrees = width / perimeter;
+      ImGui::InputFloat(ImGui::InputFloatParams("Width")
+                            .set_min(1)
+                            .set_default(100)
+                            .set_step(1, 10)
+                            .set_width(char_x * 12),
+                        PROTO_FLOAT_FIELD(CylinderRoom, cylinder, width));
+      cylinder->clear_width_degrees();
+      float perimeter = cylinder->radius() * glm::two_pi<float>();
+      current_width_degrees = cylinder->width() / perimeter;
     }
 
-    room.mutable_cylinder_room()->set_height(height);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Radius");
-    ImGui::SameLine();
-    float radius = room.cylinder_room().radius();
-    ImGui::SetNextItemWidth(char_x * 12);
-    ImGui::InputFloat("##RoomRadius", &radius, 1, 10, "%.0f");
-    room.mutable_cylinder_room()->set_radius(radius);
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Radius")
+                          .set_step(1, 10)
+                          .set_width(char_x * 12),
+                      PROTO_FLOAT_FIELD(CylinderRoom, cylinder, radius));
 
-    ImGui::InputFloat(
-        ImGui::InputFloatParams::WithLabelAsId("Sides")
-            .set_is_optional()
-            .set_optional_secondary_label("angle")
-            .set_default(GetDefaultSideAngleForDegrees(current_width_degrees))
-            .set_step(0.5, 3)
-            .set_width(char_x * 10),
-        PROTO_FLOAT_FIELD(CylinderRoom, room.mutable_cylinder_room(), side_angle_degrees));
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Sides")
+                          .set_is_optional()
+                          .set_optional_secondary_label("angle")
+                          .set_default(GetDefaultSideAngleForDegrees(current_width_degrees))
+                          .set_step(0.5, 3)
+                          .set_width(char_x * 10),
+                      PROTO_FLOAT_FIELD(CylinderRoom, cylinder, side_angle_degrees));
   }
 
   ImGui::SpacedSeparator();
@@ -166,10 +154,7 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
 
   ImGui::Spacing();
   bool has_camera_up = room.has_camera_up();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Set camera up");
-  ImGui::SameLine();
-  ImGui::Checkbox("##CameraUp", &has_camera_up);
+  ImGui::InputBool("Set camera up", CreateBoolField(&has_camera_up));
   ImGui::SameLine();
   ImGui::HelpMarker(
       "Define up for the camera (usually the z axis). This allows you to rotate the entire "
@@ -188,10 +173,7 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
 
   ImGui::Spacing();
   bool has_camera_front = room.has_camera_front();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Set camera front");
-  ImGui::SameLine();
-  ImGui::Checkbox("##CameraFront", &has_camera_front);
+  ImGui::InputBool("Set camera front", CreateBoolField(&has_camera_front));
   if (has_camera_front) {
     if (IsZero(room.camera_front())) {
       room.mutable_camera_front()->set_y(1);
@@ -234,16 +216,14 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
     camera_updates->delta_yaw += yaw_per_click;
   }
   ImGui::SameLine();
-  if (ImGui::SelectableButton(icons::kClear)) {
+  if (ImGui::ClearButton()) {
     camera_updates->delta_pitch = 0;
     camera_updates->delta_yaw = 0;
   }
 
   ImGui::SpacedSeparator();
-  ImGui::InputBool(ImGui::InputBoolParams::WithLabelAsId("Floor shadows"),
-                   PROTO_BOOL_FIELD(Room, &room, draw_floor_shadows));
-  ImGui::InputBool(ImGui::InputBoolParams::WithLabelAsId("Roof shadows"),
-                   PROTO_BOOL_FIELD(Room, &room, draw_roof_shadows));
+  ImGui::InputBool("Floor shadows", PROTO_BOOL_FIELD(Room, &room, draw_floor_shadows));
+  ImGui::InputBool("Roof shadows", PROTO_BOOL_FIELD(Room, &room, draw_roof_shadows));
 }
 
 Room GetDefaultSimpleRoom() {

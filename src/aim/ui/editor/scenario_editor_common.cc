@@ -44,11 +44,8 @@ void DrawTargetRegion(float char_x, bool support_depth, TargetRegion* region) {
     ImGui::SameLine();
     DrawRegionLengthEditor("Height", RegionLength::kYPercentValue, t->mutable_y_length(), 90);
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Exclude inner rectangle");
-    ImGui::SameLine();
     bool use_inner = t->has_inner_x_length() || t->has_inner_y_length();
-    ImGui::Checkbox("##InnerCheckbox", &use_inner);
+    ImGui::InputBool("Exclude inner rectangle", CreateBoolField(&use_inner));
     if (use_inner) {
       ImGui::IdGuard lid("InnerInputs");
       ImGui::Indent();
@@ -136,11 +133,8 @@ void DrawTargetRegion(float char_x, bool support_depth, TargetRegion* region) {
       "New target will be placed at a fixed distance from the last target that was added.");
 
   if (!is_point) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Offset");
-    ImGui::SameLine();
     bool use_offsets = region->has_x_offset() || region->has_y_offset();
-    ImGui::Checkbox("##OffsetsCheckbox", &use_offsets);
+    ImGui::InputBool("Offset", CreateBoolField(&use_offsets));
     if (use_offsets) {
       ImGui::Indent();
       ImGui::AlignTextToFramePadding();
@@ -521,12 +515,8 @@ bool BeginMaybeEditedTabItem(std::string name, bool edited) {
 
 void DrawScoreTargetsEditor(PtrField<ScoreTargets> score_targets) {
   float char_x = ImGui::GetDefaultCharSizeX();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Target score");
-  ImGui::SameLine();
   bool has_score_targets = score_targets.has();
-  ImGui::SameLine();
-  ImGui::Checkbox("##ScoreTargetsCheckbox", &has_score_targets);
+  ImGui::InputBool("Target score", CreateBoolField(&has_score_targets));
   if (has_score_targets) {
     ScoreTargets* t = score_targets.get_mutable();
     ImGui::SameLine();

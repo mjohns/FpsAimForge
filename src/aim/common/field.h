@@ -58,6 +58,14 @@ static Field<float> CreateFloatField(float* value) {
   return Field<float>(get, set, clear, has);
 }
 
+static Field<int> CreateIntField(int* value) {
+  std::function<int()> get = [=]() { return *value; };
+  std::function<void(int)> set = [=](int new_value) { *value = new_value; };
+  std::function<void()> clear = [=]() { *value = 0; };
+  std::function<bool()> has = [=]() { return true; };
+  return Field<int>(get, set, clear, has);
+}
+
 static Field<bool> CreateBoolField(bool* value) {
   std::function<bool()> has = []() { return true; };
   std::function<void()> clear = [=]() {};

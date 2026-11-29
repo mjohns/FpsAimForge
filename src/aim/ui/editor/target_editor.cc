@@ -61,11 +61,8 @@ void DrawTargetProfile(float char_x, ScenarioDef& def, TargetProfile* profile) {
     }
   }
 
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Use pill shape");
-  ImGui::SameLine();
   bool use_pill = profile->has_pill();
-  ImGui::Checkbox("##UsePill", &use_pill);
+  ImGui::InputBool("Use pill shape", CreateBoolField(&use_pill));
   ImGui::SameLine();
   ImGui::HelpMarker("Switch from sphere target to a pill (capsule) shaped target.");
   if (use_pill) {
@@ -82,26 +79,21 @@ void DrawTargetProfile(float char_x, ScenarioDef& def, TargetProfile* profile) {
   }
 
   bool has_growth = profile->target_radius_growth_time_seconds() > 0;
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Pulse");
-  ImGui::SameLine();
-  ImGui::Checkbox("##PulseCheckbox", &has_growth);
+  ImGui::InputBool("Pulse", CreateBoolField(&has_growth));
   ImGui::SameLine();
   ImGui::HelpMarker(
       "Target will grow to a certain size over some duration. If it is not killed by "
       "then, it will be removed.");
   if (has_growth) {
     ImGui::Indent();
-    ImGui::InputFloat(ImGui::InputFloatParams("GrowthTime")
-                          .set_label("Time seconds")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Time seconds")
                           .set_default(2)
                           .set_width(char_x * 10)
                           .set_step(0.1, 0.5)
                           .set_min(0.1),
                       PROTO_FLOAT_FIELD(TargetProfile, profile, target_radius_growth_time_seconds));
 
-    ImGui::InputFloat(ImGui::InputFloatParams("GrowthRadius")
-                          .set_label("Final radius")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Final radius")
                           .set_default(3)
                           .set_width(char_x * 10)
                           .set_step(0.1, 0.5)
@@ -138,7 +130,7 @@ void DrawTargetProfile(float char_x, ScenarioDef& def, TargetProfile* profile) {
 
     ImGui::InputJitteredFloat(
         ImGui::InputFloatParams::WithLabelAsId("Initial delay seconds")
-            .set_is_optional(true)
+            .set_is_optional()
             .set_step(0.1, 0.5)
             .set_min(0.01)
             .set_default(0.5)
@@ -158,8 +150,7 @@ void DrawTargetProfile(float char_x, ScenarioDef& def, TargetProfile* profile) {
 
   if (def.shot_type().type_case() == ShotType::kClickMulti ||
       def.shot_type().type_case() == ShotType::kTrackingKill) {
-    ImGui::InputFloat(ImGui::InputFloatParams("TargetRadiusAtill")
-                          .set_label("Target radius at kill")
+    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Target radius at kill")
                           .set_step(0.1, 0.5)
                           .set_min(0.1)
                           .set_default(profile->target_radius())
@@ -183,16 +174,12 @@ void DrawTargetEditor(ScenarioDef& def) {
 
   float char_x = ImGui::GetDefaultCharSizeX();
 
-  int num_targets = t->num_targets();
-  if (num_targets <= 0) {
-    num_targets = 1;
-  }
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Number of targets");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(char_x * 8);
-  ImGui::InputInt("##NumberEntry", &num_targets, 1, 1);
-  t->set_num_targets(num_targets);
+  ImGui::InputInt(ImGui::InputIntParams::WithLabelAsId("Number of targets")
+                      .set_step(1, 1)
+                      .set_min(1)
+                      .set_default(1)
+                      .set_width(char_x * 8),
+                  PROTO_INT_FIELD(TargetDef, t, num_targets));
 
   if (t->profiles_size() == 0) {
     t->add_profiles();
@@ -228,8 +215,7 @@ void DrawTargetEditor(ScenarioDef& def) {
       "If the target gets within the specified percent distance from the wall, it will become a "
       "ghost.");
 
-  ImGui::InputFloat(ImGui::InputFloatParams("NewTargetDelaySeconds")
-                        .set_label("New target delay")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("New target delay")
                         .set_is_optional()
                         .set_zero_is_unset()
                         .set_step(0.05, 0.25)
@@ -238,8 +224,7 @@ void DrawTargetEditor(ScenarioDef& def) {
                         .set_width(char_x * 10),
                     PROTO_FLOAT_FIELD(TargetDef, t, new_target_delay_seconds));
 
-  ImGui::InputFloat(ImGui::InputFloatParams("RemoveTargetAfterSeconds")
-                        .set_label("Remove after time")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Remove after time")
                         .set_is_optional()
                         .set_zero_is_unset()
                         .set_step(0.05, 0.25)
@@ -248,8 +233,7 @@ void DrawTargetEditor(ScenarioDef& def) {
                         .set_width(char_x * 10),
                     PROTO_FLOAT_FIELD(TargetDef, t, remove_target_after_seconds));
 
-  ImGui::InputFloat(ImGui::InputFloatParams("StaggerInitialTargetsSeconds")
-                        .set_label("Initial stagger time")
+  ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Initial stagger time")
                         .set_is_optional()
                         .set_zero_is_unset()
                         .set_step(0.05, 0.25)
@@ -262,10 +246,7 @@ void DrawTargetEditor(ScenarioDef& def) {
       "Time in seconds between each target being added at the start of the scenario.");
 
   bool has_delayed_targets = t->delayed_target_times_size() > 0;
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Delayed targets");
-  ImGui::SameLine();
-  ImGui::Checkbox("##DelayTargetsCheckbox", &has_delayed_targets);
+  ImGui::InputBool("Delayed targets", CreateBoolField(&has_delayed_targets));
   ImGui::SameLine();
   ImGui::HelpMarker(
       "Targets will only be added for the first time after the specified delay. If num_targets=3 "
@@ -287,7 +268,7 @@ void DrawTargetEditor(ScenarioDef& def) {
           ImGui::InputFloatParams("value").set_min(0.01).set_step(0.1, 2).set_width(char_x * 10),
           CreateFloatField(&value));
       ImGui::SameLine();
-      if (ImGui::SelectableButton(icons::kClear)) {
+      if (ImGui::ClearButton()) {
         delete_i = i;
       }
     }
