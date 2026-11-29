@@ -145,6 +145,10 @@ class SettingsScreen : public UiScreen {
     theme_names_ = app_.settings_manager().ListThemes();
     crosshair_names_ = app_.settings_manager().ListCrosshairs();
     Settings settings = app_.settings_manager().GetCurrentSettings();
+    has_cm360_override_ = !updater_.settings.default_cm_per_360s().empty();
+    if (has_cm360_override_) {
+      cm360s_text_ = FloatsToCommaSeparatedList(updater_.settings.default_cm_per_360s());
+    }
 
     keybind_items_ = {
         {"Fire", "", updater_.settings.mutable_keybinds()->mutable_fire()},
@@ -477,10 +481,10 @@ class SettingsScreen : public UiScreen {
 
     ImGui::Indent();
     Settings& s = updater_.settings;
-    bool has_override = !cm360s_text_.empty();
-    ImGui::InputBool("Override defaults", CreateBoolField(&has_override));
-    if (has_override) {
-      if (cm360s_text_.empty()) {
+    bool was_override = has_cm360_override_;
+    ImGui::InputBool("Override defaults", CreateBoolField(&has_cm360_override_));
+    if (has_cm360_override_) {
+      if (!was_override && cm360s_text_.empty()) {
         if (s.default_cm_per_360s().empty()) {
           for (int cm : kDefaultCm360s) {
             s.add_default_cm_per_360s(cm);
@@ -983,6 +987,7 @@ class SettingsScreen : public UiScreen {
 
   ImGui::MultilineTextEntryDialog debug_info_dialog_{"DebugInfoDialog"};
 
+  bool has_cm360_override_ = false;
   std::string cm360s_text_;
 };
 

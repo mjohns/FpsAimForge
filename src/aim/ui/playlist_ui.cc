@@ -352,6 +352,7 @@ void PlaylistRunComponent(const std::string& id, std::shared_ptr<PlaylistRun> ru
                          has_score_level ? 4 : 3,
                          flags,
                          ImVec2(std::min(available_width, max_total_width), 0))) {
+    ImGui::EndChild();
     return;
   }
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);

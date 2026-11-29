@@ -277,11 +277,11 @@ ScenarioDef ApplyScenarioOverrides(const ScenarioDef& original) {
 
 ScenarioDef ApplyScenarioLevelOverrides(const ScenarioDef& original_def, float levels) {
   ScenarioDef result = ApplyScenarioOverrides(original_def);
-  if (levels == 0) {
-    return result;
-  }
   if (result.level_overrides().has_level_offset()) {
     levels -= result.level_overrides().level_offset();
+  }
+  if (levels == 0) {
+    return result;
   }
   return ApplyLeveledOverrides(result, result.level_overrides(), levels);
 }

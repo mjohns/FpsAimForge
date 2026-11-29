@@ -372,10 +372,13 @@ class PlaylistManagerImpl : public PlaylistManager {
     }
     auto it = playlist_map_.find(old_name);
     if (it != playlist_map_.end()) {
+      PlaylistDef moved_def = std::move(*it->second.mutable_def());
+      playlist_map_.erase(it);
       auto& new_playlist = playlist_map_[new_name];
       new_playlist.name = new_name;
-      *new_playlist.mutable_def() = *it->second.mutable_def();
-      playlist_map_.erase(old_name);
+      *new_playlist.mutable_def() = std::move(moved_def);
+      dirty_bundles_.insert(GetBundleName(old_name));
+      dirty_bundles_.insert(GetBundleName(new_name));
       UpdatePlaylistListFromMap();
     }
 

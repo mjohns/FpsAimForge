@@ -415,6 +415,10 @@ class AimDbImpl : public AimDb {
 
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+      Logger::get()->warn("Failed to create id entry for {}: {}", name, sqlite3_errmsg(db_));
+      return -1;
+    }
     return sqlite3_last_insert_rowid(db_);
   }
 
@@ -437,7 +441,9 @@ class AimDbImpl : public AimDb {
       return *existing_entry;
     }
     i64 id = CreateIdEntry(name, create_id_sql);
-    partial_id_map[name] = id;
+    if (id >= 0) {
+      partial_id_map[name] = id;
+    }
     return id;
   }
 
@@ -529,6 +535,11 @@ class AimDbImpl : public AimDb {
 
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+      Logger::get()->warn(
+          "Failed to rename {} to {}: {}", old_name, new_name, sqlite3_errmsg(db_));
+      return existing_id;
+    }
 
     partial_id_map.erase(old_name);
     partial_id_map[new_name] = existing_id;
@@ -681,6 +692,10 @@ class AimDbImpl : public AimDb {
     sqlite3_bind_blob(stmt, 5, info_content.data(), info_content.size(), SQLITE_STATIC);
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+      Logger::get()->warn("Failed to add stats: {}", sqlite3_errmsg(db_));
+      return false;
+    }
     row->stats_id = sqlite3_last_insert_rowid(db_);
 
     return true;
@@ -772,7 +787,11 @@ class AimDbImpl : public AimDb {
         placeholders);
 
     sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(db_, query.c_str(), -1, &stmt, nullptr);
+    int rc = sqlite3_prepare_v2(db_, query.c_str(), -1, &stmt, nullptr);
+    if (rc != SQLITE_OK) {
+      Logger::get()->warn("Failed to prepare statement: {}", sqlite3_errmsg(db_));
+      return {};
+    }
 
     int bind_idx = 1;
     for (int64_t id : matching_ids) {
@@ -860,6 +879,10 @@ class AimDbImpl : public AimDb {
 
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+      Logger::get()->warn("Failed to add play time: {}", sqlite3_errmsg(db_));
+      return false;
+    }
 
     return true;
   }

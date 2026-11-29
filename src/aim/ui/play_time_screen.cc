@@ -5,6 +5,7 @@
 #include "aim/common/imgui_ext.h"
 #include "aim/common/mat_icons.h"
 #include "aim/core/play_time_manager.h"
+#include "aim/core/settings_manager.h"
 #include "aim/ui/editor/scenario_editor_common.h"
 
 namespace aim {
@@ -35,9 +36,12 @@ class PlayTimeScreen : public UiScreen {
     float total_partial_play_time_seconds = play_times.total.partial_run_time_seconds;
     ImGui::Spacing();
     ImGui::Text("Total time: %.1f hours", total_play_time_seconds / 3600.0f);
+    float partial_percent = total_play_time_seconds > 0
+                                ? (total_partial_play_time_seconds / total_play_time_seconds) * 100
+                                : 0.0f;
     ImGui::TextFmt("Partial run time: {:.1f} hours ({:.0f}%)",
                    total_partial_play_time_seconds / 3600.0f,
-                   (total_partial_play_time_seconds / total_play_time_seconds) * 100);
+                   partial_percent);
     ImGui::SameLine();
     ImGui::HelpMarker("Total time spent on runs that are restarted before completion");
 
@@ -86,7 +90,7 @@ class PlayTimeScreen : public UiScreen {
   }
 
   void OnEvent(const SDL_Event& event, bool user_is_typing) override {
-    if (event.key.key == SDLK_ESCAPE) {
+    if (IsEscapeKeyDown(event)) {
       PopSelf();
     }
   }

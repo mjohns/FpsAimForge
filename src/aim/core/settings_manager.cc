@@ -249,7 +249,9 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   bool DeleteCrosshair(const std::string& name) override {
-    return std::filesystem::remove(GetCrosshairPath(name));
+    crosshair_cache_.erase(name);
+    std::error_code ec;
+    return std::filesystem::remove(GetCrosshairPath(name), ec);
   }
 
   void RenameCrosshair(const std::string& old_name, const std::string& new_name) override {
@@ -316,7 +318,9 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   bool DeleteTheme(const std::string& name) override {
-    return std::filesystem::remove(GetThemePath(name));
+    theme_cache_.erase(name);
+    std::error_code ec;
+    return std::filesystem::remove(GetThemePath(name), ec);
   }
 
   void RenameTheme(const std::string& old_name, const std::string& new_name) override {
@@ -329,8 +333,9 @@ class SettingsManagerImpl : public SettingsManager {
     bool something_changed = false;
     for (auto& map_entry : theme_cache_) {
       auto& cache_entry = map_entry.second;
-      auto last_modified_time = std::filesystem::last_write_time(cache_entry.file_path);
-      if (last_modified_time > cache_entry.last_modified_time) {
+      std::error_code ec;
+      auto last_modified_time = std::filesystem::last_write_time(cache_entry.file_path, ec);
+      if (ec || last_modified_time > cache_entry.last_modified_time) {
         Logger::get()->info("Invalidate theme cache entry for {}", map_entry.first);
         something_changed = true;
       }

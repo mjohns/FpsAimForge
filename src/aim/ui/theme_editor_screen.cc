@@ -107,7 +107,7 @@ class ThemeEditor {
       current_theme_.set_reference(original_reference);
 
       std::string* reference = current_theme_.mutable_reference();
-      if (reference->size() == 0) {
+      if (reference->empty() && !theme_names_.empty()) {
         *reference = theme_names_[0];
       }
       ImGui::SimpleDropdown("ReferenceThemeSelector", reference, theme_names_, char_x * 20);

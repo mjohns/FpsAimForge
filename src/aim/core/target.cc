@@ -213,9 +213,9 @@ glm::vec3 WallPositionToWorldPosition(const glm::vec2& wall_position,
 }
 
 float Target::GetHealthPercent() const {
-  if (health_clicks >= 0) {
-    float remaining_clicks = health_clicks - click_count;
-    return remaining_clicks / (float)health_clicks;
+  if (health_clicks > 0) {
+    float remaining_clicks = static_cast<float>(health_clicks - click_count);
+    return glm::clamp<float>(remaining_clicks / static_cast<float>(health_clicks), 0.0f, 1.0f);
   }
 
   if (health_seconds <= 0) {

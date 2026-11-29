@@ -856,7 +856,11 @@ class ScenarioEditorScreen : public UiScreen {
           auto import_scenario =
               app_.scenario_manager().GetEvaluatedScenarioDef(import_result.selected_objects[0]);
           if (import_scenario) {
-            *def_.mutable_room() = import_scenario->room();
+            if (def_.has_reference_def()) {
+              *def_.mutable_reference_def()->mutable_room() = import_scenario->room();
+            } else {
+              *def_.mutable_room() = import_scenario->room();
+            }
           } else {
             SetErrorMessage(
                 std::format("Could not read room for \"{}\".", import_result.selected_objects[0]));

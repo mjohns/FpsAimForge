@@ -51,6 +51,8 @@ class BundlePackUpdateDialogImpl : public BundlePackUpdateDialog {
     download_stopwatch_.Start();
     update_futures_.clear();
     complete_packs_.clear();
+    shown_updating_screen_count_ = 0;
+    reloaded_bundles_ = false;
     items_ = items;
     for (const Item& item : items) {
       auto file_path = app_.file_system().GetUserDataPath("bundles") /
@@ -121,8 +123,9 @@ class BundlePackUpdateDialogImpl : public BundlePackUpdateDialog {
       return;
     }
 
-    if (any_updated) {
+    if (any_updated && !reloaded_bundles_) {
       app_.bundle_manager().LoadBundlesFromDisk();
+      reloaded_bundles_ = true;
     }
 
     if (!any_failed) {
@@ -167,6 +170,7 @@ class BundlePackUpdateDialogImpl : public BundlePackUpdateDialog {
   Stopwatch download_stopwatch_;
   std::vector<Item> items_;
   int shown_updating_screen_count_ = 0;
+  bool reloaded_bundles_ = false;
 };
 
 }  // namespace

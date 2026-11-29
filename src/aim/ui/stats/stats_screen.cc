@@ -305,7 +305,9 @@ class StatsScreen : public UiScreen {
       switch (evaluated_scenario_def_->shot_type().type_case()) {
         case ShotType::kClickSingle:
         case ShotType::kClickMulti:
-          return !evaluated_scenario_def_->shot_type().has_reload();
+          return evaluated_scenario_def_->shot_type().accuracy_penalty() !=
+                     AccuracyPenalty::ACCURACY_PENALTY_NONE &&
+                 !evaluated_scenario_def_->shot_type().has_reload();
         default:
           break;
       }
@@ -521,12 +523,19 @@ class StatsScreen : public UiScreen {
       // Penalty
       ImGui::TableNextColumn();
 
-      float max_score = comparison_stats.info.num_hits();
-      float penalty = max_score - comparison_stats.score;
-      float penalty_percent = 100 * (penalty / max_score);
+      float duration_seconds =
+          (evaluated_scenario_def_ && evaluated_scenario_def_->duration_seconds() > 0)
+              ? evaluated_scenario_def_->duration_seconds()
+              : 60.0f;
+      float max_score = comparison_stats.info.num_hits() * (60.0f / duration_seconds);
+      if (max_score > 0) {
+        float penalty = max_score - comparison_stats.score;
+        float penalty_percent = 100 * (penalty / max_score);
 
-      if (penalty > 0) {
-        ImGui::TextFmt("{}% ({})", MaybeIntToString(penalty_percent, 2), MaybeIntToString(penalty));
+        if (penalty > 0) {
+          ImGui::TextFmt(
+              "{}% ({})", MaybeIntToString(penalty_percent, 2), MaybeIntToString(penalty));
+        }
       }
     }
 

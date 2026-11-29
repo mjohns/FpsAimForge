@@ -45,6 +45,7 @@ LocalStoreDb::LocalStoreDb(const std::filesystem::path& db_path) {
     Logger::get()->warn("Cannot open local store db: {}", sqlite3_errmsg(db_));
     sqlite3_close(db_);
     db_ = nullptr;
+    return;
   }
 
   ExecuteSqliteQuery(db_, kCreateKeyValuesTable);
@@ -57,6 +58,9 @@ LocalStoreDb::~LocalStoreDb() {
 }
 
 void LocalStoreDb::PutValue(const std::string& key, const std::string& value) {
+  if (db_ == nullptr) {
+    return;
+  }
   if (value.size() == 0) {
     RemoveKey(key);
     return;
@@ -80,6 +84,9 @@ void LocalStoreDb::PutValue(const std::string& key, const std::string& value) {
 }
 
 void LocalStoreDb::RemoveKey(const std::string& key) {
+  if (db_ == nullptr) {
+    return;
+  }
   sqlite3_stmt* stmt;
   int rc = sqlite3_prepare_v2(db_, kDeleteValueSql, -1, &stmt, nullptr);
   if (rc != SQLITE_OK) {
@@ -95,6 +102,9 @@ void LocalStoreDb::RemoveKey(const std::string& key) {
 }
 
 std::string LocalStoreDb::GetValue(const std::string& key) {
+  if (db_ == nullptr) {
+    return "";
+  }
   sqlite3_stmt* stmt;
 
   int rc = sqlite3_prepare_v2(db_, kGetValueSql, -1, &stmt, nullptr);
@@ -106,7 +116,10 @@ std::string LocalStoreDb::GetValue(const std::string& key) {
 
   std::string value;
   while (sqlite3_step(stmt) == SQLITE_ROW) {
-    value = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+    const unsigned char* text = sqlite3_column_text(stmt, 0);
+    if (text != nullptr) {
+      value.assign(reinterpret_cast<const char*>(text), sqlite3_column_bytes(stmt, 0));
+    }
   }
 
   sqlite3_finalize(stmt);
