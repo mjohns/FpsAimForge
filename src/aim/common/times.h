@@ -23,8 +23,11 @@ i32 GetNowEpochMinutes();
 
 // Gets the interval between events in microseconds for a rate of n times per second.
 static i64 TimesPerSecondToIntervalMicros(float times_per_second) {
+  if (times_per_second <= 0.0f) {
+    return 1000000;
+  }
   i64 micros_per_second = 1000000;
-  return micros_per_second / times_per_second;
+  return static_cast<i64>(micros_per_second / times_per_second);
 }
 
 constexpr inline float MicrosToSeconds(i64 micros) {

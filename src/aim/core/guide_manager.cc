@@ -16,6 +16,7 @@ class GuideManagerImpl : public GuideManager {
  public:
   explicit GuideManagerImpl() {
     guide_names_ = std::make_shared<std::vector<std::string>>();
+    guides_ = std::make_shared<std::vector<GuideItem>>();
   }
 
   void StartReload() override {

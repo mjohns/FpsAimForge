@@ -24,12 +24,19 @@ FileSystem::FileSystem() {
     pref_dir_ = explicit_user_path;
   } else {
     char* sdl_pref_path = SDL_GetPrefPath(kOrgName, app_name.c_str());
-    pref_dir_ = sdl_pref_path;
-    SDL_free(sdl_pref_path);
+    if (sdl_pref_path != nullptr) {
+      pref_dir_ = sdl_pref_path;
+      SDL_free(sdl_pref_path);
+    }
   }
 
-  base_dir_ = SDL_GetBasePath();
-  CreateDirectories(pref_dir_);
+  const char* sdl_base_path = SDL_GetBasePath();
+  if (sdl_base_path != nullptr) {
+    base_dir_ = sdl_base_path;
+  }
+  if (!pref_dir_.empty()) {
+    CreateDirectories(pref_dir_);
+  }
 }
 
 FileSystem::FileSystem(const std::filesystem::path& base_dir, const std::filesystem::path& pref_dir)

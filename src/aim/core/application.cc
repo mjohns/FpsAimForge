@@ -445,7 +445,9 @@ class ApplicationImpl : public Application {
           int max_to_read = std::min<int>(events.size(), current_event_count);
           int num_events = SDL_PeepEvents(
               events.data(), max_to_read, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
-          current_screen->OnEvents(std::span(events).subspan(0, num_events));
+          if (num_events > 0) {
+            current_screen->OnEvents(std::span(events).subspan(0, num_events));
+          }
         }
       }
 

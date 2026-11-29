@@ -78,3 +78,33 @@ TEST(CollectionsTest, InsertAtIndexMessage) {
   EXPECT_THAT(guide.sections(),
               ElementsAre(EqualsProto(section1), EqualsProto(section2), EqualsProto(section3)));
 }
+
+TEST(CollectionsTest, ClampIndexAndListUpdaterGuards) {
+  std::vector<int> empty_vec;
+  EXPECT_EQ(ClampIndex(empty_vec, 0), 0);
+  EXPECT_EQ(ClampIndex(empty_vec, 5), 0);
+  EXPECT_EQ(ClampIndex(empty_vec, -1), 0);
+
+  ProfileListInfo info;
+  info.add_explicit_order(10);
+  info.add_explicit_order(20);
+  info.add_explicit_order(30);
+  info.add_explicit_order(40);
+
+  // Copy an existing element by reference from RepeatedField (triggers reallocation safely).
+  for (int i = 0; i < 16; ++i) {
+    ListUpdater updater;
+    updater.copy = 0;
+    updater.Update(info.mutable_explicit_order());
+  }
+  EXPECT_EQ(info.explicit_order(0), 10);
+  EXPECT_EQ(info.explicit_order(1), 10);
+
+  // Out-of-bounds indices are ignored cleanly.
+  ListUpdater oob;
+  oob.remove = 1000;
+  oob.Update(info.mutable_explicit_order());
+  oob.remove = -1;
+  oob.copy = 1000;
+  oob.Update(info.mutable_explicit_order());
+}

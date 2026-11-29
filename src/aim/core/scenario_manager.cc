@@ -193,10 +193,17 @@ class ScenarioManagerImpl : public ScenarioManager {
     }
 
     // Fix any references to the renamed scenario.
+    std::string old_base_name = GetNameInfo(old_name).base_name;
+    std::string new_base_name = GetNameInfo(new_name).base_name;
     for (auto& entry : scenario_map_) {
       ScenarioCacheItem& item = entry.second;
-      if (item.def.reference_def().scenario_name() == old_name) {
-        item.def.mutable_reference_def()->set_scenario_name(new_name);
+      if (item.def.has_reference_def()) {
+        NameInfo ref_info = GetNameInfo(item.def.reference_def().scenario_name());
+        if (ref_info.base_name == old_base_name) {
+          ref_info.base_name = new_base_name;
+          item.def.mutable_reference_def()->set_scenario_name(ref_info.GetFullName());
+          dirty_bundles_.insert(GetBundleName(item.name));
+        }
       }
     }
 
@@ -235,7 +242,7 @@ class ScenarioManagerImpl : public ScenarioManager {
     std::string base_name = GetNameInfo(scenario_name).base_name;
     for (const auto& entry : scenario_map_) {
       const ScenarioCacheItem& cache_item = entry.second;
-      if (GetNameInfo(cache_item.def.reference_def().scenario_name()).base_name == scenario_name) {
+      if (GetNameInfo(cache_item.def.reference_def().scenario_name()).base_name == base_name) {
         result.push_back(cache_item.name);
       }
     }
@@ -280,7 +287,7 @@ class ScenarioManagerImpl : public ScenarioManager {
     }
 
     auto referenced =
-        GetEvaluatedScenarioDef(def.reference_def().scenario_name(), visited_scenarios, depth++);
+        GetEvaluatedScenarioDef(def.reference_def().scenario_name(), visited_scenarios, depth + 1);
     if (!referenced) {
       return {};
     }

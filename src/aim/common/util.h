@@ -83,10 +83,16 @@ static void EnsurePositive(float* val) {
 }
 
 static float GetStopDistance(float speed, float acceleration) {
+  if (acceleration == 0.0f) {
+    return 0.0f;
+  }
   return (speed * speed) / (2 * acceleration);
 }
 
 static float GetStopTime(float speed, float acceleration) {
+  if (acceleration == 0.0f) {
+    return 0.0f;
+  }
   return speed / acceleration;
 }
 
@@ -96,6 +102,9 @@ static float GetSpeedToStopInTime(float time, float acceleration) {
 
 static float GetStartSpeedForStopDistance(float stop_distance, float acceleration) {
   float speed_squared = 2.0f * acceleration * stop_distance;
+  if (speed_squared <= 0.0f) {
+    return 0.0f;
+  }
   return std::sqrt(speed_squared);
 }
 

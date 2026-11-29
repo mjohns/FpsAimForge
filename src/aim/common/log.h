@@ -33,7 +33,7 @@ class Logger {
 
  private:
   Logger() {
-    default_logger_ = spdlog::stdout_color_st("console");
+    default_logger_ = spdlog::stdout_color_mt("console");
     ResetToDefault();
   }
 

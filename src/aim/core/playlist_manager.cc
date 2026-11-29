@@ -305,14 +305,7 @@ class PlaylistManagerImpl : public PlaylistManager {
     item->set_scenario(scenario_name);
     item->set_num_plays(1);
     dirty_bundles_.insert(GetBundleName(playlist.name));
-
-    auto run = GetOptionalExistingRun(playlist_name);
-    if (run) {
-      run->playlist = playlist;
-      PlaylistItemProgress progress;
-      progress.item = *item;
-      run->progress_list.push_back(progress);
-    }
+    UpdatePlaylistRun(playlist.name, playlist.def());
   }
 
   void UpdatePlaylist(const std::string& name, const PlaylistDef& raw_def) override {

@@ -32,4 +32,12 @@ static bool IsColumnNull(sqlite3_stmt* stmt, int index) {
   return sqlite3_column_type(stmt, index) == SQLITE_NULL;
 }
 
+static std::string GetColumnString(sqlite3_stmt* stmt, int index) {
+  const unsigned char* text = sqlite3_column_text(stmt, index);
+  if (text == nullptr) {
+    return {};
+  }
+  return std::string(reinterpret_cast<const char*>(text), sqlite3_column_bytes(stmt, index));
+}
+
 }  // namespace aim

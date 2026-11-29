@@ -14,6 +14,9 @@ void DrawPlusWithLengths(float horizontal_length,
                          ImU32 color,
                          const ImVec2& center,
                          ImDrawList* draw_list) {
+  if (thickness <= 0.0f) {
+    return;
+  }
   if (horizontal_length > 0) {
     ImVec2 horizontal_upper_left;
     ImVec2 horizontal_bottom_right;
@@ -103,7 +106,7 @@ void CrosshairRenderer::DrawLayer(const CrosshairLayer& layer,
 
   u8 alpha = 255;
   if (layer.alpha() > 0) {
-    alpha = std::min<u8>(alpha, alpha * layer.alpha());
+    alpha = static_cast<u8>(std::round(std::clamp(layer.alpha(), 0.0f, 1.0f) * 255.0f));
   }
   ImU32 main_color = ToImCol32(main_rgb, alpha);
   ImU32 outline_color = ToImCol32(outline_rgb, alpha);

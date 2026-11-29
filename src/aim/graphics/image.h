@@ -35,9 +35,9 @@ class Image {
   }
 
   Image(const Image&) = delete;
-  Image(Image&&) = default;
-  Image& operator=(Image other) = delete;
-  Image& operator=(Image&& other) = delete;
+  Image(Image&&) = delete;
+  Image& operator=(const Image&) = delete;
+  Image& operator=(Image&&) = delete;
 
  private:
   SDL_Surface* surface_ = nullptr;

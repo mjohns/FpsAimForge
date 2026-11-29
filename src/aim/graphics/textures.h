@@ -47,9 +47,9 @@ class Texture {
   }
 
   Texture(const Texture&) = delete;
-  Texture(Texture&&) = default;
-  Texture& operator=(Texture other) = delete;
-  Texture& operator=(Texture&& other) = delete;
+  Texture(Texture&&) = delete;
+  Texture& operator=(const Texture&) = delete;
+  Texture& operator=(Texture&&) = delete;
 
  private:
   SDL_GPUTexture* texture_ = nullptr;

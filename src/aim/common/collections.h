@@ -16,9 +16,9 @@ bool IsValidIndex(const T& list, int i) {
 
 template <typename T>
 int ClampIndex(const T& list, int i) {
-  if (i < 0) return 0;
+  if (list.empty() || i < 0) return 0;
   if (i < list.size()) return i;
-  return list.size() - 1;
+  return static_cast<int>(list.size()) - 1;
 }
 
 template <typename T>
@@ -114,9 +114,10 @@ void InsertAtIndex(R* repeated_field, const T& value, int index) {
   if (index < 0) {
     index = 0;
   }
+  T value_copy = value;
   bool is_last = index >= repeated_field->size();
   // Add at the end and then rotate down to correct index if necessary.
-  *repeated_field->Add() = value;
+  *repeated_field->Add() = std::move(value_copy);
   if (!is_last) {
     std::rotate(repeated_field->begin() + index, repeated_field->end() - 1, repeated_field->end());
   }
@@ -128,9 +129,10 @@ void InsertAtIndex(std::vector<T>* repeated_field, const T& value, int index) {
   if (index < 0) {
     index = 0;
   }
+  T value_copy = value;
   bool is_last = index >= repeated_field->size();
   // Add at the end and then rotate down to correct index if necessary.
-  repeated_field->push_back(value);
+  repeated_field->push_back(std::move(value_copy));
   if (!is_last) {
     std::rotate(repeated_field->begin() + index, repeated_field->end() - 1, repeated_field->end());
   }
@@ -145,9 +147,9 @@ struct ListUpdater {
 
   template <typename T>
   void Update(T* list) {
-    if (remove >= 0) {
+    if (IsValidIndex(*list, remove)) {
       list->erase(list->begin() + remove);
-    } else if (move_up > 0) {
+    } else if (move_up > 0 && move_up < list->size()) {
       int i1 = move_up;
       int i2 = move_up - 1;
       std::swap((*list)[i1], (*list)[i2]);
@@ -157,16 +159,16 @@ struct ListUpdater {
       if (i2 < list->size()) {
         std::swap((*list)[i1], (*list)[i2]);
       }
-    } else if (copy >= 0) {
+    } else if (IsValidIndex(*list, copy)) {
       InsertAtIndex(list, (*list)[copy], copy);
     }
   }
 
   template <typename T>
   void UpdateVector(std::vector<T>* list) {
-    if (remove >= 0) {
+    if (IsValidIndex(*list, remove)) {
       list->erase(list->begin() + remove);
-    } else if (move_up > 0) {
+    } else if (move_up > 0 && move_up < list->size()) {
       int i1 = move_up;
       int i2 = move_up - 1;
       std::swap((*list)[i1], (*list)[i2]);
@@ -176,7 +178,7 @@ struct ListUpdater {
       if (i2 < list->size()) {
         std::swap((*list)[i1], (*list)[i2]);
       }
-    } else if (copy >= 0) {
+    } else if (IsValidIndex(*list, copy)) {
       InsertAtIndex(list, (*list)[copy], copy);
     }
   }

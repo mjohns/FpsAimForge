@@ -168,7 +168,12 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   void RenameScenario(const std::string& old_name, const std::string& new_name) override {
-    scenario_settings_cache_.erase(old_name);
+    std::string old_base_name = GetNameInfo(old_name).base_name;
+    std::string new_base_name = GetNameInfo(new_name).base_name;
+    std::erase_if(scenario_settings_cache_, [&](const auto& entry) {
+      std::string key_base = GetNameInfo(entry.first).base_name;
+      return key_base == old_base_name || key_base == new_base_name;
+    });
   }
 
   std::vector<std::string> ListThemes() override {
@@ -202,10 +207,14 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   std::vector<std::string> ListTextures() override {
+    if (!std::filesystem::exists(texture_dir_) || !std::filesystem::is_directory(texture_dir_)) {
+      return {};
+    }
     std::vector<std::string> texture_names;
-    for (const auto& entry : std::filesystem::directory_iterator(texture_dir_)) {
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(texture_dir_, ec)) {
       std::string filename = entry.path().filename().string();
-      if (std::filesystem::is_regular_file(entry) && filename.ends_with(".png")) {
+      if (std::filesystem::is_regular_file(entry, ec) && filename.ends_with(".png")) {
         texture_names.push_back(filename);
       }
     }
@@ -255,7 +264,12 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   void RenameCrosshair(const std::string& old_name, const std::string& new_name) override {
-    std::filesystem::rename(GetCrosshairPath(old_name), GetCrosshairPath(new_name));
+    std::error_code ec;
+    std::filesystem::rename(GetCrosshairPath(old_name), GetCrosshairPath(new_name), ec);
+    if (ec) {
+      Logger::get()->warn(
+          "Failed to rename crosshair {} to {}: {}", old_name, new_name, ec.message());
+    }
     crosshair_cache_.erase(old_name);
     crosshair_cache_.erase(new_name);
   }
@@ -324,7 +338,11 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   void RenameTheme(const std::string& old_name, const std::string& new_name) override {
-    std::filesystem::rename(GetThemePath(old_name), GetThemePath(new_name));
+    std::error_code ec;
+    std::filesystem::rename(GetThemePath(old_name), GetThemePath(new_name), ec);
+    if (ec) {
+      Logger::get()->warn("Failed to rename theme {} to {}: {}", old_name, new_name, ec.message());
+    }
     theme_cache_.erase(old_name);
     theme_cache_.erase(new_name);
   }

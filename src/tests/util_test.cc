@@ -35,4 +35,13 @@ TEST(UtilTest, MaybeIntToString_ExactNumber) {
   EXPECT_THAT(MaybeIntToString(1.023, 3), StrEq("1.023"));
   EXPECT_THAT(MaybeIntToString(1.003, 3), StrEq("1.003"));
   EXPECT_THAT(MaybeIntToString(1.000, 3), StrEq("1"));
+  EXPECT_THAT(MaybeIntToString(-0.01f, 1), StrEq("0"));
+  EXPECT_THAT(MaybeIntToString(-0.0f, 1), StrEq("0"));
+  EXPECT_THAT(MaybeIntToString(10.5f, -1), StrEq("10"));
+}
+
+TEST(UtilTest, StoppingMathGuards) {
+  EXPECT_EQ(GetStopDistance(10.0f, 0.0f), 0.0f);
+  EXPECT_EQ(GetStopTime(10.0f, 0.0f), 0.0f);
+  EXPECT_EQ(GetStartSpeedForStopDistance(-5.0f, 10.0f), 0.0f);
 }

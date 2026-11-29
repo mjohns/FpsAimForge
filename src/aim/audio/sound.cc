@@ -23,12 +23,23 @@ std::unique_ptr<Sound> Sound::Load(MIX_Mixer* mixer, const std::filesystem::path
   }
   std::vector<MIX_Track*> track_queue;
   track_queue.reserve(kTrackQueueSize);
+  auto cleanup = [&](MIX_Track* pending_track) {
+    if (pending_track != nullptr) {
+      MIX_DestroyTrack(pending_track);
+    }
+    for (MIX_Track* t : track_queue) {
+      MIX_DestroyTrack(t);
+    }
+    MIX_DestroyAudio(audio);
+  };
   for (int i = 0; i < kTrackQueueSize; ++i) {
     MIX_Track* track = MIX_CreateTrack(mixer);
     if (track == nullptr) {
+      cleanup(nullptr);
       return {};
     }
     if (!MIX_SetTrackAudio(track, audio)) {
+      cleanup(track);
       return {};
     }
     track_queue.push_back(track);

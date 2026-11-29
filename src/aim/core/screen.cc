@@ -69,7 +69,7 @@ void Screen::EnsureDetached() {
 }
 
 bool Screen::ShouldContinue() const {
-  return !popped_self_ && !next_screen_;
+  return !popped_self_ && !next_screen_ && !return_home_;
 }
 
 }  // namespace aim

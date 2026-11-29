@@ -189,7 +189,7 @@ glm::vec3 WallPositionToWorldPosition(const glm::vec2& wall_position,
   // Min depth is 4.
   depth = std::max(depth, std::max(target_radius + 0.5f, 4.0f));
 
-  glm::vec3 world_position;
+  glm::vec3 world_position{0.0f};
   world_position.z = wall_position.y;
   if (room.has_simple_room() || room.has_barrel_room()) {
     world_position.x = wall_position.x;
@@ -199,14 +199,15 @@ glm::vec3 WallPositionToWorldPosition(const glm::vec2& wall_position,
   } else if (room.has_cylinder_room()) {
     // Effectively wrap the wall around the perimeter of the circle.
     float radius = room.cylinder_room().radius();
-    // float circumference = glm::two_pi<float>() * radius;
-    float radians_per_x = 1 / radius;
+    if (radius > 0.0f) {
+      float radians_per_x = 1.0f / radius;
 
-    glm::vec2 to_rotate(0, radius - depth);
-    glm::vec2 rotated = RotateRadians(to_rotate, -1 * wall_position.x * radians_per_x);
+      glm::vec2 to_rotate(0, radius - depth);
+      glm::vec2 rotated = RotateRadians(to_rotate, -1 * wall_position.x * radians_per_x);
 
-    world_position.x = rotated.x;
-    world_position.y = rotated.y;
+      world_position.x = rotated.x;
+      world_position.y = rotated.y;
+    }
   }
 
   return world_position;

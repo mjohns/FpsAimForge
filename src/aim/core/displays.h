@@ -15,9 +15,9 @@ namespace aim {
 struct DisplayInfo {
   std::string name;
   SDL_DisplayID display_id = 0;
-  float refresh_rate;
-  int width;
-  int height;
+  float refresh_rate = 0.0f;
+  int width = 0;
+  int height = 0;
   bool is_primary = false;
 };
 
@@ -85,8 +85,8 @@ static std::optional<DisplayInfo> SelectDisplay(const std::optional<Settings>& s
   }
 
   // Select the monitor with the highest refresh rate.
-  DisplayInfo result;
-  float highest_refresh_rate = 0;
+  DisplayInfo result = displays[0];
+  float highest_refresh_rate = -1.0f;
   for (const DisplayInfo& display : displays) {
     if (display.refresh_rate < highest_refresh_rate) {
       continue;

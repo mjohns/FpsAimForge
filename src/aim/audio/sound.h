@@ -24,9 +24,9 @@ class Sound {
   void Play(PlaySoundOptions options = {});
 
   Sound(const Sound&) = delete;
-  Sound(Sound&&) = default;
-  Sound& operator=(Sound other) = delete;
-  Sound& operator=(Sound&& other) = delete;
+  Sound(Sound&&) = delete;
+  Sound& operator=(const Sound&) = delete;
+  Sound& operator=(Sound&&) = delete;
 
  private:
   Sound(MIX_Audio* audio, std::vector<MIX_Track*> track_queue);

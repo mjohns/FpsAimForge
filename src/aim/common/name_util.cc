@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <format>
 #include <optional>
 #include <ranges>
@@ -55,7 +56,7 @@ std::optional<float> GetLevelFromWord(const std::string_view& word) {
     return {};
   }
   float level;
-  if (!absl::SimpleAtof(word.substr(1, word.length()), &level)) {
+  if (!absl::SimpleAtof(word.substr(1, word.length()), &level) || !std::isfinite(level)) {
     return {};
   }
 
@@ -163,7 +164,7 @@ bool ParseFloatValueSuffix(std::string_view word, std::string_view* suffix, floa
     return false;
   }
 
-  if (!absl::SimpleAtof(word.substr(0, maybe_end_of_float), value)) {
+  if (!absl::SimpleAtof(word.substr(0, maybe_end_of_float), value) || !std::isfinite(*value)) {
     return false;
   }
 

@@ -82,7 +82,7 @@ class Lazy {
 
   const T& value() {
     i64 now = GetNowEpochMicros();
-    if (now - last_update_time_micros_ > refresh_time_micros_) {
+    if (last_update_time_micros_ < 0 || now - last_update_time_micros_ > refresh_time_micros_) {
       value_ = loader_();
       last_update_time_micros_ = now;
     }

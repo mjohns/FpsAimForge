@@ -322,6 +322,21 @@ class BundleManagerImpl : public BundleManager {
       }
     }
 
+    for (BundleGuide& g : *bundle_file.mutable_guides()) {
+      for (GuideSection& section : *g.mutable_def()->mutable_sections()) {
+        for (std::string& playlist : *section.mutable_playlists()) {
+          if (playlist.starts_with(source_bundle_prefix)) {
+            playlist = change_bundle_name(playlist);
+          }
+        }
+        for (std::string& guide : *section.mutable_guides()) {
+          if (guide.starts_with(source_bundle_prefix)) {
+            guide = change_bundle_name(guide);
+          }
+        }
+      }
+    }
+
     bool saved = WriteJsonMessageToFile(GetMutableBundleFilePath(target_bundle_name), bundle_file);
     if (saved) {
       LoadBundlesFromDisk();

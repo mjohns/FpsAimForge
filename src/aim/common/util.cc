@@ -160,19 +160,22 @@ std::string MaybeIntToString(float value, int decimal_places) {
   }
 
   size_t decimals_start = dot_pos + 1;
+  size_t max_decimals = decimal_places > 0 ? static_cast<size_t>(decimal_places) : 0;
 
   int last_non_zero = -1;
-  for (size_t i = 0; i < decimal_places && (decimals_start + i) < s.size(); ++i) {
+  for (size_t i = 0; i < max_decimals && (decimals_start + i) < s.size(); ++i) {
     bool keep = s[decimals_start + i] != '0';
     if (keep) {
-      last_non_zero = i;
+      last_non_zero = static_cast<int>(i);
     }
   }
 
-  if (last_non_zero < 0) {
-    return s.substr(0, dot_pos);
+  std::string result =
+      last_non_zero < 0 ? s.substr(0, dot_pos) : s.substr(0, decimals_start + last_non_zero + 1);
+  if (result == "-0") {
+    return "0";
   }
-  return s.substr(0, decimals_start + last_non_zero + 1);
+  return result;
 }
 
 float FirstNonZero(float v1, float v2) {

@@ -52,6 +52,11 @@ class StatsManagerImpl : public StatsManager {
     i64 scenario_id = db_->GetScenarioId(scenario_name);
     db_->DeleteAllStats(scenario_id);
     stats_cache_.erase(scenario_id);
+    highest_complete_level_cache_.clear();
+    if (latest_scenario_id_ == scenario_id) {
+      latest_scenario_id_ = -1;
+      latest_run_id_ = -1;
+    }
   }
 
   void CopyAllStats(const std::string& from_scenario_name,
@@ -61,6 +66,11 @@ class StatsManagerImpl : public StatsManager {
     i64 scenario_id = db_->GetScenarioId(scenario_name);
     db_->DeleteStats(scenario_id, run_id);
     stats_cache_.erase(scenario_id);
+    highest_complete_level_cache_.clear();
+    if (latest_scenario_id_ == scenario_id && latest_run_id_ == run_id) {
+      latest_scenario_id_ = -1;
+      latest_run_id_ = -1;
+    }
   }
 
   bool GetStatsDetails(const std::string& scenario_name,
@@ -79,7 +89,7 @@ class StatsManagerImpl : public StatsManager {
     int found_max_index = -1;
     float max_score = 0;
     bool found_stats = false;
-    details->min_score = 1000000;
+    details->min_score = all_stats[0].score;
 
     i64 average_mm_per_360 = 0;
     float average_runs_count = 0;
@@ -87,6 +97,9 @@ class StatsManagerImpl : public StatsManager {
       StatsDbRow& stats = all_stats[i];
       details->all_stats.push_back(stats);
       details->scores.push_back(stats.score);
+      if (stats.score < details->min_score) {
+        details->min_score = stats.score;
+      }
 
       if (stats.stats_id == run_id) {
         details->stats = stats;
@@ -108,9 +121,6 @@ class StatsManagerImpl : public StatsManager {
       if (stats.score >= max_score && stats.score > 0) {
         found_max_index = i;
         max_score = stats.score;
-      }
-      if (stats.score < details->min_score) {
-        details->min_score = stats.score;
       }
     }
 

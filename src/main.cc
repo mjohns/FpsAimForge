@@ -15,7 +15,14 @@ using namespace aim;
 
 int main(int argc, char* argv[]) {
   absl::ParseCommandLine(argc, argv);
-  std::locale::global(std::locale("en_US.UTF-8"));
+  try {
+    std::locale::global(std::locale("en_US.UTF-8"));
+  } catch (const std::runtime_error&) {
+    try {
+      std::locale::global(std::locale(""));
+    } catch (const std::runtime_error&) {
+    }
+  }
 
 #ifdef _WIN32
   HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -44,16 +51,13 @@ int main(int argc, char* argv[]) {
       break;
     }
     UiAppHolder::getInstance().set(app.get());
+    auto ui_app_cleanup = absl::MakeCleanup([]() { UiAppHolder::getInstance().set(nullptr); });
 
     app->PushScreenInternal(CreateHomeScreen());
     bool should_exit = app->RunMainLoop();
     if (should_exit) {
       break;
     }
-
-    // Continue to next loop iteration.
-    app = {};
-    UiAppHolder::getInstance().set(nullptr);
   }
 
   return 0;
