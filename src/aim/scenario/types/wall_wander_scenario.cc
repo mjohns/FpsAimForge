@@ -151,6 +151,7 @@ class WanderMovementController : public BasicWallMovementController {
     if (is_bounce) {
       duration = 0.4;
     }
+    duration = std::max(duration, 0.01f);
 
     next_turn_time = GetNowSeconds() + duration;
     float next_turn_rate =

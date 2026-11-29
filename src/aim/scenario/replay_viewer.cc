@@ -56,8 +56,8 @@ std::vector<float> GetMouseSpeeds(const Replay& replay) {
 
   // When calculating delta, look at the pitch/yaw n frames ahead.
   i64 look_ahead_size = 4;
-  for (int frame_number = 0; frame_number < replay.pitch_yaws.size() - look_ahead_size;
-       ++frame_number) {
+  i64 num_frames = static_cast<i64>(replay.pitch_yaws.size());
+  for (i64 frame_number = 0; frame_number < num_frames - look_ahead_size; ++frame_number) {
     const PitchYaw& current_pitch_yaw = replay.pitch_yaws[frame_number];
     const PitchYaw& next_pitch_yaw = replay.pitch_yaws[frame_number + look_ahead_size];
 
@@ -94,6 +94,7 @@ void DrawMouseSpeedsPlot(float now, float t_step, std::span<float> mouse_speeds,
   };
 
   ImPlot::PushStyleColor(ImPlotCol_PlotBg, ImVec4(0, 0, 0, 0));
+  auto pop_style = absl::MakeCleanup([]() { ImPlot::PopStyleColor(); });
   float char_x = ImGui::GetDefaultCharSizeX();
   ImPlotFlags plot_flags =
       ImPlotFlags_NoFrame | ImPlotFlags_NoLegend | ImPlotFlags_NoTitle | ImPlotFlags_None;
@@ -463,11 +464,13 @@ class ReplayViewerScreen : public Screen {
         int num_steps = 1.0 / t_step;
 
         i64 frame_start = replay_view_->GetLastClickTimeMicros() / micros_per_frame;
-        i64 num_frames_remaining = mouse_speeds_.size() - frame_start;
-        std::span<float> speeds =
-            std::span(mouse_speeds_)
-                .subspan(frame_start, std::min<int>(num_steps, num_frames_remaining));
-        DrawMouseSpeedsPlot(click_now_seconds, t_step, speeds, max_mouse_speed_);
+        if (frame_start >= 0 && frame_start < static_cast<i64>(mouse_speeds_.size())) {
+          i64 num_frames_remaining = static_cast<i64>(mouse_speeds_.size()) - frame_start;
+          std::span<float> speeds =
+              std::span(mouse_speeds_)
+                  .subspan(frame_start, std::min<i64>(num_steps, num_frames_remaining));
+          DrawMouseSpeedsPlot(click_now_seconds, t_step, speeds, max_mouse_speed_);
+        }
       }
     }
 

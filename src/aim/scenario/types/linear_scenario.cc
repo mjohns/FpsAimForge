@@ -24,10 +24,8 @@ class LinearMovementController : public BasicWallMovementController {
 
     if (radius_ > 0) {
       float length = glm::length(new_position);
-      if (length >= (radius_ - t.radius)) {
-        glm::vec2 next_position_with_current_direction = new_position + direction_;
-        float next_length = glm::length(next_position_with_current_direction);
-        if (next_length > length) {
+      if (length >= (radius_ - t.radius) && length > 1e-6f) {
+        if (glm::dot(new_position, direction_) > 0) {
           // Reflect across normal pointing back at center.
           direction_ *= -1;
           direction_ = MirrorVector(direction_, new_position * -1.0f);

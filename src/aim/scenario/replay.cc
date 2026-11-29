@@ -77,19 +77,24 @@ void ReplayRecorder::FillInMissingPitchYaws() {
 
 void ReplayRecorder::AddTarget(i64 now_micros, const Target& target) {
   // Find available data channel.
-  std::vector<bool> taken_channels(num_targets_, false);
+  int num_channels = std::max(0, num_targets_);
+  std::vector<bool> taken_channels(num_channels, false);
   for (auto& entry : target_data_channel_map_) {
-    taken_channels[entry.second] = true;
+    if (entry.second < taken_channels.size()) {
+      taken_channels[entry.second] = true;
+    }
   }
 
   int available_channel = 0;
-  for (; available_channel < num_targets_; ++available_channel) {
+  for (; available_channel < num_channels; ++available_channel) {
     if (!taken_channels[available_channel]) {
       break;
     }
   }
 
-  target_data_channel_map_[target.id] = available_channel;
+  if (available_channel < num_channels) {
+    target_data_channel_map_[target.id] = available_channel;
+  }
 
   replay_->target_metadata.push_back({});
   ReplayTargetMetadata& metadata = replay_->target_metadata.back();

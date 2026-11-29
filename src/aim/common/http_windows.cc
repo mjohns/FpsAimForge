@@ -156,7 +156,17 @@ bool DownloadFile(const std::string& url,
   DWORD bytesAvailable = 0;
   DWORD bytesRead = 0;
 
-  while (WinHttpQueryDataAvailable(hRequest, &bytesAvailable) && bytesAvailable > 0) {
+  while (true) {
+    bytesAvailable = 0;
+    if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable)) {
+      success = false;
+      download->content.clear();
+      return false;
+    }
+    if (bytesAvailable == 0) {
+      break;
+    }
+
     size_t oldSize = download->content.size();
     download->content.resize(oldSize + bytesAvailable);
 

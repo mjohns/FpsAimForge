@@ -23,7 +23,8 @@ float GetPartialHitValue(const Target& target) {
 void BaseScenario::Initialize() {
   available_shots_ = def_.shot_type().reload().max_shots();
   const TargetDef& t = def_.target_def();
-  int num_targets_to_add_immediately = t.num_targets() - t.delayed_target_times_size();
+  int num_delayed = std::min<int>(t.num_targets(), t.delayed_target_times_size());
+  int num_targets_to_add_immediately = t.num_targets() - num_delayed;
   for (int i = 0; i < num_targets_to_add_immediately; ++i) {
     float stagger_seconds = def_.target_def().stagger_initial_targets_seconds();
     if (stagger_seconds > 0) {
@@ -33,7 +34,8 @@ void BaseScenario::Initialize() {
     }
   }
 
-  for (float delay : t.delayed_target_times()) {
+  for (int i = 0; i < num_delayed; ++i) {
+    float delay = t.delayed_target_times(i);
     if (delay > 0) {
       RunAfterSeconds(delay, [this]() { AddNewTarget(0, /*no_delay=*/true); });
     } else {
@@ -108,6 +110,9 @@ void BaseScenario::UpdateState(UpdateStateData* data) {
   }
   // Handle target growth
   for (Target& target : target_manager_.GetMutableTargets()) {
+    if (!target.ShouldDraw()) {
+      continue;
+    }
     if (target.growth_info.has_value()) {
       auto g = *target.growth_info;
       float delta_seconds = now_seconds - g.start_time_seconds;
@@ -171,9 +176,15 @@ void BaseScenario::HandleProximityTrackingHits(UpdateStateData* data) {
                                                  settings_.proximity_max_shots_per_second());
   }
   std::optional<float> normalized_distance_from_center;
-  const auto& targets = target_manager_.GetTargets();
-  if (targets.size() > 0) {
-    const Target& target = targets[0];
+  const Target* active_target = nullptr;
+  for (const Target& candidate : target_manager_.GetTargets()) {
+    if (candidate.CanHit() && candidate.radius > 0) {
+      active_target = &candidate;
+      break;
+    }
+  }
+  if (active_target != nullptr) {
+    const Target& target = *active_target;
     glm::vec3 position = target.position;
 
     std::optional<float> maybe_distance =
@@ -181,7 +192,7 @@ void BaseScenario::HandleProximityTrackingHits(UpdateStateData* data) {
             ? GetPillMissedShotDistance(camera_.GetPosition(),
                                         camera_.GetLookAt().front,
                                         position,
-                                        target.height - target.radius)
+                                        std::max(0.0f, target.height - (2.0f * target.radius)))
             : GetMissedShotDistance(camera_.GetPosition(), camera_.GetLookAt().front, position);
 
     if (maybe_distance) {
@@ -222,6 +233,9 @@ void BaseScenario::HandleTrackingHits(UpdateStateData* data) {
     }
     if (GetShotType() == ShotType::kTrackingKill) {
       for (Target& target : target_manager_.GetMutableTargets()) {
+        if (!target.ShouldDraw()) {
+          continue;
+        }
         if (maybe_hit_target_id.has_value() && *maybe_hit_target_id == target.id) {
           target.StartHitTimer();
           target.is_hit = true;
@@ -261,6 +275,9 @@ void BaseScenario::HandleTrackingHits(UpdateStateData* data) {
 
   if (GetShotType() == ShotType::kTrackingKill) {
     for (Target& target : target_manager_.GetMutableTargets()) {
+      if (!target.ShouldDraw()) {
+        continue;
+      }
       if (target.health_seconds > 0 && target.radius_at_kill.has_value()) {
         float radius_diff = target.radius_at_kill->start_radius - target.radius_at_kill->end_radius;
         float health_percent = target.GetHealthPercent();
@@ -293,6 +310,9 @@ void BaseScenario::OnScenarioDone() {
     // almost killed the target. Unlikely.
     float partial_kills = 0;
     for (Target& target : target_manager_.GetMutableTargets()) {
+      if (!target.ShouldDraw()) {
+        continue;
+      }
       partial_kills += GetPartialHitValue(target);
     }
     stats_.num_hits += partial_kills;

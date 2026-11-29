@@ -41,10 +41,19 @@ glm::mat4 RotateBasicShapeTowardsCamera(const LookAtInfo& look_at,
   }
   to_camera = glm::normalize(to_camera);
   glm::vec3 front(0, -1, 0);
-  if (to_camera == front) {
+  float dot = glm::clamp(glm::dot(front, to_camera), -1.0f, 1.0f);
+  if (dot > 1.0f - 1e-6f) {
     return transform;
   }
-  glm::vec3 rotate_axis = glm::normalize(glm::cross(front, to_camera));
+  if (dot < -1.0f + 1e-6f) {
+    return glm::rotate(transform, glm::pi<float>(), glm::vec3(0, 0, 1));
+  }
+  glm::vec3 cross = glm::cross(front, to_camera);
+  float cross_len = glm::length(cross);
+  if (cross_len <= 1e-6f) {
+    return transform;
+  }
+  glm::vec3 rotate_axis = cross / cross_len;
   float angle = glm::orientedAngle(front, to_camera, rotate_axis);
   return glm::rotate(transform, angle, rotate_axis);
 }
@@ -639,7 +648,7 @@ class DrawDataBuilder {
 
   void MaybeRotatePillUp(const Cylinder& c, glm::mat4* model) {
     if (c.up != glm::vec3(0, 0, 1) && c.up != glm::vec3(0, 0, -1)) {
-      glm::vec3 up = glm::vec3(0, 0, 1);
+    glm::vec3 up = glm::vec3(0, 0, 1);
       glm::vec3 rotate_axis = glm::normalize(glm::cross(up, c.up));
       float angle = glm::acos(glm::dot(up, c.up));
       *model = glm::rotate(*model, angle, rotate_axis);

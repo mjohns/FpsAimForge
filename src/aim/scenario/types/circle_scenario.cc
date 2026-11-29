@@ -24,13 +24,15 @@ class CircleScenario : public BaseScenario {
     if (c_.has_final_radius()) {
       float final_radius = wall_.GetRegionLength(c_.final_radius());
       float total_seconds =
-          c_.has_switch_after_seconds() ? c_.switch_after_seconds() : def_.duration_seconds();
-      radius_change_rate_ = (final_radius - radius_) / total_seconds;
+          c_.switch_after_seconds() > 0 ? c_.switch_after_seconds() : def_.duration_seconds();
+      if (total_seconds > 0) {
+        radius_change_rate_ = (final_radius - radius_) / total_seconds;
+      }
     }
 
-    initial_position_ = RotateDegrees(glm::vec2(1, 0) * radius_, c_.start_degrees());
     // This value should not be stretched.
-    current_circle_position_ = glm::normalize(initial_position_);
+    current_circle_position_ = RotateDegrees(glm::vec2(1, 0), c_.start_degrees());
+    initial_position_ = current_circle_position_ * radius_;
 
     float stretch_y = def_.circle_def().stretch_y();
     if (stretch_y > 0) {
@@ -45,7 +47,7 @@ class CircleScenario : public BaseScenario {
     camera_.SetPitchYawLookingAtPoint(look_at_pos);
 
     going_clockwise_ = def_.circle_def().rotate_clockwise();
-    if (def_.circle_def().has_switch_after_seconds()) {
+    if (def_.circle_def().switch_after_seconds() > 0) {
       next_direction_switch_time_ = def_.circle_def().switch_after_seconds();
     }
   }
@@ -73,7 +75,7 @@ class CircleScenario : public BaseScenario {
       return;
     }
 
-    if (def_.circle_def().has_switch_after_seconds()) {
+    if (def_.circle_def().switch_after_seconds() > 0) {
       if (now_seconds > next_direction_switch_time_) {
         next_direction_switch_time_ += def_.circle_def().switch_after_seconds();
         going_clockwise_ = !going_clockwise_;
@@ -91,21 +93,25 @@ class CircleScenario : public BaseScenario {
       } else {
         radius_ -= (radius_change_rate_ * delta_seconds);
       }
+      radius_ = std::max(0.0f, radius_);
     }
 
     float desired_distance = target->speed * delta_seconds;
 
     float circumference = radius_ * glm::two_pi<float>();
-    float percent_around = desired_distance / circumference;
+    glm::vec2 new_position = current_circle_position_;
+    if (circumference > 1e-6f) {
+      float percent_around = desired_distance / circumference;
 
-    float degrees = 360 * percent_around;
+      float degrees = 360 * percent_around;
 
-    if (going_clockwise_) {
-      degrees *= -1;
+      if (going_clockwise_) {
+        degrees *= -1;
+      }
+
+      new_position = RotateDegrees(current_circle_position_, degrees);
+      current_circle_position_ = new_position;
     }
-
-    glm::vec2 new_position = RotateDegrees(current_circle_position_, degrees);
-    current_circle_position_ = new_position;
 
     new_position *= radius_;
     float stretch_y = def_.circle_def().stretch_y();

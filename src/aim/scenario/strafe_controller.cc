@@ -196,7 +196,9 @@ void StrafeController::ChangeDirection(Random& rand,
                                        float current_position,
                                        bool is_first,
                                        float* target_radius_out) {
+  float prev_pause_time = 0.0f;
   if (pause_time_ > 0) {
+    prev_pause_time = pause_time_;
     wait_until_time_ = now_seconds + pause_time_;
   }
 
@@ -205,7 +207,7 @@ void StrafeController::ChangeDirection(Random& rand,
   if (!p.has_value()) {
     return;
   }
-  pause_time_ = rand.GetJittered(p->pause_time(), p->pause_time_jitter());
+  pause_time_ = ClampPositive(rand.GetJittered(p->pause_time(), p->pause_time_jitter()));
   if (pause_time_ > 0 && p->pause_chance_percent() > 0) {
     bool should_actually_pause = rand.FlipCoin(p->pause_chance_percent());
     if (!should_actually_pause) {
@@ -284,7 +286,7 @@ void StrafeController::ChangeDirection(Random& rand,
   next_direction_change_time_ = -1;
   if (use_time) {
     // Note. Also include any pause time from the previous strafe in this value.
-    next_direction_change_time_ = now_seconds + value + pause_time_;
+    next_direction_change_time_ = now_seconds + value + prev_pause_time;
   } else {
     if (going_left_) {
       next_direction_change_pos_ = std::max<float>(min_, current_position - value);

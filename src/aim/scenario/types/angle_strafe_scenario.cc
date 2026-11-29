@@ -191,21 +191,30 @@ class StrafeMovementController : public BasicWallMovementController {
     }
 
     // Recalculate distance to stay in bounds.
+    distance = ClampPositive(distance);
+    if (current_pos.x <= bounds_.min_x && new_direction.x < 0) {
+      new_direction.x *= -1;
+    } else if (current_pos.x >= bounds_.max_x && new_direction.x > 0) {
+      new_direction.x *= -1;
+    }
+
     glm::vec2 end_pos = current_pos + distance * new_direction;
     if (end_pos.x < bounds_.min_x) {
       // Will go too far left. Truncate distance.
       float total_x_distance = current_pos.x - end_pos.x;
-      float clipped_x_distance = current_pos.x - bounds_.min_x;
-
-      float x_percent = clipped_x_distance / total_x_distance;
-      end_pos = current_pos + (distance * x_percent * new_direction);
+      float clipped_x_distance = std::max(0.0f, current_pos.x - bounds_.min_x);
+      if (total_x_distance > 1e-6f) {
+        float x_percent = std::clamp(clipped_x_distance / total_x_distance, 0.0f, 1.0f);
+        end_pos = current_pos + (distance * x_percent * new_direction);
+      }
     } else if (end_pos.x > bounds_.max_x) {
-      // Will go too far left. Truncate distance.
+      // Will go too far right. Truncate distance.
       float total_x_distance = end_pos.x - current_pos.x;
-      float clipped_x_distance = bounds_.max_x - current_pos.x;
-
-      float x_percent = clipped_x_distance / total_x_distance;
-      end_pos = current_pos + (distance * x_percent * new_direction);
+      float clipped_x_distance = std::max(0.0f, bounds_.max_x - current_pos.x);
+      if (total_x_distance > 1e-6f) {
+        float x_percent = std::clamp(clipped_x_distance / total_x_distance, 0.0f, 1.0f);
+        end_pos = current_pos + (distance * x_percent * new_direction);
+      }
     }
 
     distance = glm::length(end_pos - current_pos);
@@ -219,22 +228,29 @@ class StrafeMovementController : public BasicWallMovementController {
       float clipped_y_distance = 0;
       if (too_low) {
         total_y_distance = current_pos.y - end_pos.y;
-        clipped_y_distance = current_pos.y - bounds_.min_y;
+        clipped_y_distance = std::max(0.0f, current_pos.y - bounds_.min_y);
       } else {
         total_y_distance = end_pos.y - current_pos.y;
-        clipped_y_distance = bounds_.max_y - current_pos.y;
+        clipped_y_distance = std::max(0.0f, bounds_.max_y - current_pos.y);
       }
 
-      float y_percent = clipped_y_distance / total_y_distance;
-      if (y_percent > 90) {
-        end_pos = current_pos + (distance * y_percent * new_direction);
+      if (total_y_distance > 1e-6f) {
+        float y_percent = std::clamp(clipped_y_distance / total_y_distance, 0.0f, 1.0f);
+        if (y_percent > 0.9f) {
+          end_pos = current_pos + (distance * y_percent * new_direction);
+        }
       }
     }
 
     // Recalculate distance and direction
-    direction_ = end_pos - current_pos;
-    distance = glm::length(direction_);
-    direction_ = glm::normalize(direction_);
+    glm::vec2 delta = end_pos - current_pos;
+    distance = glm::length(delta);
+    if (distance > 1e-6f) {
+      direction_ = delta / distance;
+    } else {
+      direction_ = new_direction;
+      distance = 0.0f;
+    }
 
     current_target_travel_distance_ = distance;
     last_direction_change_position_ = current_pos;
