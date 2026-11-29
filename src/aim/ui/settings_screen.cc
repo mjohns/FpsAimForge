@@ -176,8 +176,7 @@ class SettingsScreen : public UiScreen {
     }
     if (ImGui::BeginTabItem("Settings")) {
       ImGui::Spacing();
-      ImGui::InputFloat(ImGui::InputFloatParams("CmPer360")
-                            .set_label("cm/360")
+      ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("cm/360")
                             .set_step(1, 5)
                             .set_width(char_x_ * 9)
                             .set_min(1)
@@ -186,8 +185,7 @@ class SettingsScreen : public UiScreen {
       ImGui::SameLine();
       ImGui::HelpMarker("Adjust within a run by holding \"s\" and using the scroll wheel");
 
-      ImGui::InputFloat(ImGui::InputFloatParams("Dpi")
-                            .set_label("DPI")
+      ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("DPI")
                             .set_step(100, 200)
                             .set_width(char_x_ * 10)
                             .set_min(100)
@@ -196,8 +194,7 @@ class SettingsScreen : public UiScreen {
 
       ImGui::SpacedSeparator();
 
-      ImGui::InputFloat(ImGui::InputFloatParams("Fps")
-                            .set_label("Max render fps")
+      ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Max render fps")
                             .set_default(1200)
                             .set_step(10, 100)
                             .set_width(char_x_ * 10)
@@ -231,11 +228,8 @@ class SettingsScreen : public UiScreen {
       ImGui::SameLine();
       ImGui::TextDisabled("requires restart");
 
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("Choose display");
       bool has_explicit_display = !updater_.settings.explicit_display_name().empty();
-      ImGui::SameLine();
-      ImGui::Checkbox("##DisplayCheck", &has_explicit_display);
+      ImGui::InputBool("Choose display", CreateBoolField(&has_explicit_display));
       if (has_explicit_display) {
         if (!read_display_names_) {
           read_display_names_ = true;
@@ -302,8 +296,7 @@ class SettingsScreen : public UiScreen {
           "Edit the color of the crosshair in the current theme. Crosshair colors are stored with "
           "the theme.");
 
-      ImGui::InputFloat(ImGui::InputFloatParams("CrosshairSize")
-                            .set_label("Crosshair size")
+      ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Crosshair size")
                             .set_min(0.1)
                             .set_step(0.1, 1)
                             .set_default(15)
@@ -338,10 +331,9 @@ class SettingsScreen : public UiScreen {
       ImGui::HelpMarker("A countdown will be shown whenever a scenario is about to start");
 
       ImGui::SpacedSeparator();
-      ImGui::InputBool(ImGui::InputBoolParams("EnableMetronome").set_label("Enable metronome"),
+      ImGui::InputBool("Enable metronome",
                        PROTO_BOOL_FIELD(Settings, &updater_.settings, enable_metronome));
-      ImGui::InputFloat(ImGui::InputFloatParams("MetronomeBpm")
-                            .set_label("Metronome BPM")
+      ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Metronome BPM")
                             .set_min(0)
                             .set_zero_is_unset()
                             .set_step(1, 5)
@@ -353,13 +345,13 @@ class SettingsScreen : public UiScreen {
       ImGui::SpacedSeparator();
 
       ImGui::InputBool(
-          ImGui::InputBoolParams("ShowHealthBars").set_label("Show health bars"),
+          "Show health bars",
           PROTO_BOOL_FIELD(HealthBarSettings, updater_.settings.mutable_health_bar(), show));
       if (updater_.settings.health_bar().show()) {
         ImGui::Indent();
 
         ImGui::InputBool(
-            ImGui::InputBoolParams("OnlyDamaged").set_label("Only when damaged"),
+            "Only when damaged",
             PROTO_BOOL_FIELD(
                 HealthBarSettings, updater_.settings.mutable_health_bar(), only_damaged));
 
@@ -379,13 +371,13 @@ class SettingsScreen : public UiScreen {
 
       ImGui::SpacedSeparator();
 
-      ImGui::InputBool(ImGui::InputBoolParams("DisableReplays").set_label("Disable replays"),
+      ImGui::InputBool("Disable replays",
                        PROTO_BOOL_FIELD(Settings, &updater_.settings, disable_replays));
 
       ImGui::SpacedSeparator();
 
       auto* movement = updater_.settings.mutable_movement();
-      ImGui::InputBool(ImGui::InputBoolParams("EnableMovement").set_label("Enable movement"),
+      ImGui::InputBool("Enable movement",
                        PROTO_BOOL_FIELD(MovementSettings, movement, enable_movement));
       ImGui::SameLine();
       ImGui::HelpMarker("Enables WASD like movement of camera. Movement does not change scoring.");
@@ -485,11 +477,8 @@ class SettingsScreen : public UiScreen {
 
     ImGui::Indent();
     Settings& s = updater_.settings;
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Override defaults");
-    ImGui::SameLine();
     bool has_override = !cm360s_text_.empty();
-    ImGui::Checkbox("##InputCheck", &has_override);
+    ImGui::InputBool("Override defaults", CreateBoolField(&has_override));
     if (has_override) {
       if (cm360s_text_.empty()) {
         if (s.default_cm_per_360s().empty()) {
@@ -688,7 +677,7 @@ class SettingsScreen : public UiScreen {
         PROTO_FIELD(ScenarioSettingsStoreType, ScenarioSettingsConfig, &config, enable_metronome));
     draw_item(
         "Metronome BPM",
-        PROTO_FIELD(ScenarioSettingsStoreType, ScenarioSettingsConfig, &config, enable_metronome));
+        PROTO_FIELD(ScenarioSettingsStoreType, ScenarioSettingsConfig, &config, metronome_bpm));
     draw_item(
         "Tracking shots per second",
         PROTO_FIELD(
@@ -713,12 +702,10 @@ class SettingsScreen : public UiScreen {
                           .set_default(9),
                       PROTO_FLOAT_FIELD(Settings, &updater_.settings, tracking_shots_per_second));
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Proximity tracking shots per second");
     bool has_proximity_sounds = updater_.settings.has_proximity_max_shots_per_second() ||
                                 updater_.settings.has_proximity_min_shots_per_second();
-    ImGui::SameLine();
-    ImGui::Checkbox("##HasProximitySounds", &has_proximity_sounds);
+    ImGui::InputBool("Proximity tracking shots per second",
+                     CreateBoolField(&has_proximity_sounds));
 
     if (has_proximity_sounds) {
       ImGui::Indent();
@@ -744,7 +731,6 @@ class SettingsScreen : public UiScreen {
 
     ImGui::SpacedSeparator();
 
-    float char_x = ImGui::GetDefaultCharSizeX();
     {
       ImGui::AlignTextToFramePadding();
       ImGui::Text("Volume level");
@@ -753,22 +739,20 @@ class SettingsScreen : public UiScreen {
       if (s.has_master_volume_level()) {
         volume_level = s.master_volume_level();
       }
-      ImGui::SetNextItemWidth(35 * char_x);
+      ImGui::SetNextItemWidth(35 * char_x_);
       ImGui::SliderFloat("##VolumeLevel", &volume_level, 0, 2, "%.2f");
       s.set_master_volume_level(volume_level);
     }
 
     ImGui::SpacedSeparator();
 
-    ImGuiTableFlags flags =
-        ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersV | ImGuiTableFlags_Borders;
-    if (ImGui::BeginTable("SoundsColumns", 4, flags)) {
+    if (ImGui::BeginTable("SoundsColumns", 4, ImGui::kDefaultTableFlags)) {
       ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, char_x_ * 16);
       ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
 
-      auto sound_input = [this, char_x](
+      auto sound_input = [this](
                              const std::string& label, const std::string& help, SoundItem* item) {
         ImGui::IdGuard cid(label);
         ImGui::TableNextRow();
@@ -788,7 +772,7 @@ class SettingsScreen : public UiScreen {
           app_.sound_manager().LoadAndPlaySound(*item);
         }
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(25 * char_x);
+        ImGui::SetNextItemWidth(25 * char_x_);
         ImGui::InputText("##SoundNameInput", sound_name);
 
         ImGui::SameLine();
@@ -797,16 +781,12 @@ class SettingsScreen : public UiScreen {
         }
 
         ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Volume level");
-        ImGui::SameLine();
-
         bool has_volume_level = item->has_volume_level();
-        ImGui::Checkbox("##VolumLevel", &has_volume_level);
+        ImGui::InputBool("Volume level", CreateBoolField(&has_volume_level));
         if (has_volume_level) {
           float volume_level = item->has_volume_level() ? item->volume_level() : 1.0f;
           ImGui::SameLine();
-          ImGui::SetNextItemWidth(char_x * 16);
+          ImGui::SetNextItemWidth(char_x_ * 16);
           ImGui::SliderFloat("##VolumeLevel", &volume_level, 0, 2, "%.2f");
           item->set_volume_level(volume_level);
         } else {
@@ -818,7 +798,7 @@ class SettingsScreen : public UiScreen {
                               .set_is_optional()
                               .set_range(0.01, 100)
                               .set_step(0.02, 0.2)
-                              .set_width(char_x * 12)
+                              .set_width(char_x_ * 12)
                               .set_default(1),
                           PROTO_FLOAT_FIELD(SoundItem, item, pitch_modifier));
       };
@@ -852,8 +832,7 @@ class SettingsScreen : public UiScreen {
 
   void DrawScreen() override {
     ImGui::IdGuard cid("SettingsScreen");
-    ImVec2 char_size = ImGui::CalcTextSize("A");
-    char_x_ = char_size.x;
+    char_x_ = ImGui::GetDefaultCharSizeX();
 
     DrawTopBar();
 
@@ -920,7 +899,7 @@ class SettingsScreen : public UiScreen {
       };
     }
     ImGui::SameLine();
-    if (ImGui::IconButton(icons::kClear)) {
+    if (ImGui::ClearButton()) {
       if (i == 1) {
         item->mapping->set_mapping1("");
       } else if (i == 2) {
