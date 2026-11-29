@@ -15,7 +15,7 @@ std::optional<std::string> ReadFileContentAsString(const std::filesystem::path& 
   if (!std::filesystem::exists(path)) {
     return {};
   }
-  std::ifstream file(path);
+  std::ifstream file(path, std::ios::binary);
   if (!file.is_open()) {
     return {};
   }
@@ -33,6 +33,10 @@ bool WriteStringToFile(const std::filesystem::path& path, const std::string& con
   }
   outfile << content << std::endl;
   outfile.close();
+  if (outfile.fail()) {
+    Logger::get()->warn("Failed while writing content to file: {}", path.string());
+    return false;
+  }
   return true;
 }
 
@@ -51,7 +55,17 @@ std::string MessageToJson(const google::protobuf::Message& message) {
 
 bool WriteJsonMessageToFile(const std::filesystem::path& path,
                             const google::protobuf::Message& message) {
-  std::string json_string = MessageToJson(message);
+  std::string json_string;
+  google::protobuf::json::PrintOptions opts;
+  opts.add_whitespace = true;
+  opts.unquote_int64_if_possible = true;
+  auto status = google::protobuf::util::MessageToJsonString(message, &json_string, opts);
+  if (!status.ok()) {
+    Logger::get()->error("Unable to serialize message to json for {}: {}",
+                         path.string(),
+                         status.message());
+    return false;
+  }
   return WriteStringToFile(path, json_string);
 }
 

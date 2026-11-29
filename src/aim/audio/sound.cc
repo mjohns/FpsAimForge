@@ -40,10 +40,10 @@ Sound::Sound(MIX_Audio* audio, std::vector<MIX_Track*> track_queue)
     : audio_(audio), track_queue_(std::move(track_queue)) {}
 
 Sound::~Sound() {
-  MIX_DestroyAudio(audio_);
   for (MIX_Track* track : track_queue_) {
     MIX_DestroyTrack(track);
   }
+  MIX_DestroyAudio(audio_);
 }
 
 void Sound::Play(PlaySoundOptions options) {

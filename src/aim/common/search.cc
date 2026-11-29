@@ -17,8 +17,9 @@ std::vector<std::string_view> SplitCamelCase(const std::string_view& full_word) 
 
   std::vector<int> word_starts;
   word_starts.push_back(0);
-  for (size_t i = 1; i < full_word.length() - 1; ++i) {
-    if (std::islower(full_word[i]) && std::isupper(full_word[i + 1])) {
+  for (size_t i = 0; i < full_word.length() - 1; ++i) {
+    if (absl::ascii_islower(static_cast<unsigned char>(full_word[i])) &&
+        absl::ascii_isupper(static_cast<unsigned char>(full_word[i + 1]))) {
       // Is lower and the next letter is upper.
       word_starts.push_back(i + 1);
     }
@@ -29,7 +30,7 @@ std::vector<std::string_view> SplitCamelCase(const std::string_view& full_word) 
   }
   std::vector<std::string_view> words;
   for (size_t i = 0; i < word_starts.size() - 1; ++i) {
-    words.push_back(full_word.substr(word_starts[i], word_starts[i + 1]));
+    words.push_back(full_word.substr(word_starts[i], word_starts[i + 1] - word_starts[i]));
   }
   words.push_back(full_word.substr(word_starts.back()));
   return words;
@@ -135,7 +136,8 @@ bool FuzzyMatch(const std::string& str, const std::string& pattern) {
   size_t s_idx = 0;
 
   while (p_idx < pattern.length() && s_idx < str.length()) {
-    if (std::tolower(pattern[p_idx]) == std::tolower(str[s_idx])) {
+    if (absl::ascii_tolower(static_cast<unsigned char>(pattern[p_idx])) ==
+        absl::ascii_tolower(static_cast<unsigned char>(str[s_idx]))) {
       p_idx++;
     }
     s_idx++;

@@ -9,7 +9,7 @@ namespace aim {
 
 Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu_device_(device) {
   Image image(path);
-  if (!image.is_loaded()) {
+  if (!image.is_loaded() || image.width() <= 0 || image.height() <= 0) {
     Logger::get()->error("Failed to load texture image: {}", path.string());
     return;
   }
@@ -34,6 +34,11 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
   // sampler_create_info.mip_lod_bias = 0.1;
 
   sampler_ = SDL_CreateGPUSampler(device, &sampler_create_info);
+  if (sampler_ == nullptr) {
+    Logger::get()->error("Failed to create GPU sampler for {}: {}", path.string(), SDL_GetError());
+    SDL_DestroySurface(image_surface);
+    return;
+  }
 
   SDL_GPUTextureCreateInfo create_info{};
   create_info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -44,21 +49,46 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
   create_info.num_levels = GetMaxMipLevels(image.width(), image.height());
   create_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
   texture_ = SDL_CreateGPUTexture(device, &create_info);
+  if (texture_ == nullptr) {
+    Logger::get()->error("Failed to create GPU texture for {}: {}", path.string(), SDL_GetError());
+    SDL_DestroySurface(image_surface);
+    return;
+  }
 
   SDL_GPUTransferBufferCreateInfo transfer_create_info{};
   transfer_create_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  int size = image.width() * image.height() * 4;
-  transfer_create_info.size = size;
+  size_t size = static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 4;
+  transfer_create_info.size = static_cast<Uint32>(size);
 
   SDL_GPUTransferBuffer* transfer_buffer =
       SDL_CreateGPUTransferBuffer(device, &transfer_create_info);
+  if (transfer_buffer == nullptr) {
+    Logger::get()->error(
+        "Failed to create GPU transfer buffer for {}: {}", path.string(), SDL_GetError());
+    SDL_DestroySurface(image_surface);
+    return;
+  }
 
   Uint8* texture_transfer_ptr = (Uint8*)SDL_MapGPUTransferBuffer(device, transfer_buffer, true);
+  if (texture_transfer_ptr == nullptr) {
+    Logger::get()->error(
+        "Failed to map GPU transfer buffer for {}: {}", path.string(), SDL_GetError());
+    SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+    SDL_DestroySurface(image_surface);
+    return;
+  }
   SDL_memcpy(texture_transfer_ptr, image_surface->pixels, size);
   SDL_UnmapGPUTransferBuffer(device, transfer_buffer);
 
   // Upload the transfer data to the GPU resources
   SDL_GPUCommandBuffer* upload_cmd_buffer = SDL_AcquireGPUCommandBuffer(device);
+  if (upload_cmd_buffer == nullptr) {
+    Logger::get()->error(
+        "Failed to acquire GPU command buffer for {}: {}", path.string(), SDL_GetError());
+    SDL_ReleaseGPUTransferBuffer(device, transfer_buffer);
+    SDL_DestroySurface(image_surface);
+    return;
+  }
 
   SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd_buffer);
   SDL_GPUTextureTransferInfo texture_transfer_info{};

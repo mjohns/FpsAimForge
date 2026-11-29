@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
@@ -124,7 +125,7 @@ std::vector<std::string> GetSortedCm360Names(const NameInfo& name,
     if (candidate.base_name != name.base_name || candidate.level != name.level) {
       continue;
     }
-    if (candidate.cm_per_360 != name.cm_per_360) {
+    if (candidate.cm_per_360) {
       names.push_back(candidate);
     }
   }
@@ -150,7 +151,7 @@ bool ParseFloatValueSuffix(std::string_view word, std::string_view* suffix, floa
   int maybe_end_of_float = 0;
   for (int i = word.size() - 1; i >= 0; --i) {
     char c = word[i];
-    bool is_suffix_char = std::isalpha(c) || c == '%';
+    bool is_suffix_char = absl::ascii_isalpha(static_cast<unsigned char>(c)) || c == '%';
     if (!is_suffix_char) {
       break;
     }

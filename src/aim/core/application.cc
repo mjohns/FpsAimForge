@@ -238,6 +238,16 @@ class ApplicationImpl : public Application {
       SDL_DestroySurface(icon_);
     }
 
+    // Destroy background update tasks before HTTP and logger cleanup.
+    bundle_pack_update_manager_.reset();
+
+    // Destroy audio resources before shutting down SDL_mixer and SDL.
+    sound_manager_.reset();
+    if (sdl_mixer_ != nullptr) {
+      MIX_DestroyMixer(sdl_mixer_);
+      sdl_mixer_ = nullptr;
+    }
+
     MIX_Quit();
     SDL_Quit();
 
@@ -545,7 +555,7 @@ class ApplicationImpl : public Application {
       SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 0);
       SDL_WindowFlags window_flags =
           (SDL_WindowFlags)(SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-      SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, window_flags);
+      SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, window_flags);
 
       sdl_window_ = SDL_CreateWindowWithProperties(props);
       SDL_DestroyProperties(props);
@@ -720,7 +730,7 @@ class ApplicationImpl : public Application {
       options.max_backups = settings.max_backups_to_keep();
     }
     if (settings.has_backup_every_n_days()) {
-      options.max_backups = settings.backup_every_n_days();
+      options.backup_every_n_days = settings.backup_every_n_days();
     }
 
     BackupActions actions = GetBackupActions(backup_dir, "aim_", options, now_date);
@@ -774,6 +784,8 @@ class ApplicationImpl : public Application {
         std::bind_front(&PlaylistManager::RenameScenarioInAllPlaylists, playlist_manager_.get()));
     scenario_manager_->RegisterRenameListener(
         std::bind_front(&SettingsManager::RenameScenario, settings_manager_.get()));
+    playlist_manager_->RegisterRenameListener(
+        std::bind_front(&GuideManager::RenamePlaylistInAllGuides, guide_manager_.get()));
 
     scenario_manager_->RegisterRenameListener(std::bind_front(&AimDb::RenameScenario, db_.get()));
     playlist_manager_->RegisterRenameListener(std::bind_front(&AimDb::RenamePlaylist, db_.get()));

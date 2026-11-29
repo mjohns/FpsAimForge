@@ -16,4 +16,15 @@ TEST(SearchTest, StringMatchesSearch) {
   EXPECT_TRUE(StringMatchesSearch(name, GetSearchWords("A foo -")));
   EXPECT_TRUE(StringMatchesSearch(name, GetSearchWords("A -nomatch")));
   EXPECT_FALSE(StringMatchesSearch(name, GetSearchWords("A -foo")));
+
+  // Multi-segment camelCase should not bleed subsequent words into earlier segments.
+  std::string camel = "AF AlphaBetaGamma";
+  EXPECT_TRUE(StringMatchesSearch(camel, GetSearchWords("beta")));
+  EXPECT_TRUE(StringMatchesSearch(camel, GetSearchWords("gamma")));
+  EXPECT_FALSE(StringMatchesSearch(camel, GetSearchWords("betag")));
+
+  // Non-ASCII UTF-8 bytes should not trigger cctype UB.
+  EXPECT_TRUE(FuzzyMatch("Café Scenario", "caf"));
+  EXPECT_TRUE(StringMatchesSearch("AF CaféAlphaBeta", GetSearchWords("beta")));
+  EXPECT_TRUE(StringMatchesSearch("AF CaféTest", GetSearchWords("caf")));
 }

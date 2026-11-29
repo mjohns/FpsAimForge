@@ -61,7 +61,9 @@ class GitCommitShaManager {
     if (!DownloadFile(url, {kGithubApiVersionHeader}, &download)) {
       return "";
     }
-    nlohmann::json json = nlohmann::json::parse(download.content);
+    nlohmann::json json = nlohmann::json::parse(download.content,
+                                                /*cb=*/nullptr,
+                                                /*allow_exceptions=*/false);
     if (json.is_discarded()) {
       Logger::get()->warn("Unable to parse github api response: {}", download.content);
       return "";

@@ -195,3 +195,18 @@ TEST(NameUtilTest, GetSortedLevelNames) {
                           StrEq(l10.GetFullName()),
                           StrEq(l11.GetFullName())));
 }
+
+TEST(NameUtilTest, GetSortedCm360Names) {
+  NameInfo base_name = GetNameInfo("S");
+  NameInfo cm25 = GetNameInfo("S 25cm");
+  NameInfo cm35 = GetNameInfo("S 35cm");
+  NameInfo cm45 = GetNameInfo("S 45cm");
+  NameInfo cm35_l1 = GetNameInfo("S L1 35cm");
+
+  std::vector<NameInfo> names{cm45, base_name, cm25, cm35, cm35_l1};
+
+  EXPECT_THAT(GetSortedCm360Names(cm35, names),
+              ElementsAre(StrEq("S 25cm"), StrEq("S 35cm"), StrEq("S 45cm")));
+  EXPECT_THAT(GetSortedCm360Names(base_name, names),
+              ElementsAre(StrEq("S 25cm"), StrEq("S 35cm"), StrEq("S 45cm")));
+}

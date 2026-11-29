@@ -60,7 +60,7 @@ SDL_GPUShader* LoadShader(SDL_GPUDevice* device,
     return nullptr;
   }
 
-  SDL_GPUShaderCreateInfo shader_info;
+  SDL_GPUShaderCreateInfo shader_info{};
   shader_info.code_size = code_size;
   shader_info.code = (Uint8*)code;
   shader_info.entrypoint = entrypoint;
@@ -311,13 +311,15 @@ class RendererImpl : public Renderer {
         (draw_data->DisplaySize.x <= 0.0f || draw_data->DisplaySize.y <= 0.0f);
 
     SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(device_);
+    if (command_buffer == nullptr) {
+      return;
+    }
 
-    SDL_GPUTexture* swapchain_texture;
-    SDL_WaitAndAcquireGPUSwapchainTexture(command_buffer,
-                                          sdl_window_,
-                                          &swapchain_texture,
-                                          nullptr,
-                                          nullptr);  // Acquire a swapchain texture
+    SDL_GPUTexture* swapchain_texture = nullptr;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(
+            command_buffer, sdl_window_, &swapchain_texture, nullptr, nullptr)) {
+      swapchain_texture = nullptr;
+    }
 
     if (swapchain_texture != nullptr && !is_minimized) {
       // This is mandatory: call ImGui_ImplSDLGPU3_PrepareDrawData() to upload the vertex/index
@@ -379,14 +381,18 @@ class RendererImpl : public Renderer {
     const bool is_minimized =
         (draw_data->DisplaySize.x <= 0.0f || draw_data->DisplaySize.y <= 0.0f);
     ctx->command_buffer = SDL_AcquireGPUCommandBuffer(device_);
+    if (ctx->command_buffer == nullptr) {
+      ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+      return false;
+    }
+    ctx->swapchain_texture = nullptr;
     ctx->times->acquire_swapchain = ctx->stopwatch->GetElapsedMicros();
-    SDL_AcquireGPUSwapchainTexture(ctx->command_buffer,
-                                   sdl_window_,
-                                   &ctx->swapchain_texture,
-                                   nullptr,
-                                   nullptr);  // Acquire a swapchain texture
+    if (!SDL_AcquireGPUSwapchainTexture(
+            ctx->command_buffer, sdl_window_, &ctx->swapchain_texture, nullptr, nullptr)) {
+      ctx->swapchain_texture = nullptr;
+    }
 
-    if (ctx->swapchain_texture == nullptr) {
+    if (ctx->swapchain_texture == nullptr || is_minimized) {
       ctx->times->submit_swapchain_command_buffer = ctx->stopwatch->GetElapsedMicros();
       SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
       ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
@@ -868,8 +874,8 @@ class RendererImpl : public Renderer {
   SDL_GPUShader* solid_color_instanced_vertex_shader_ = nullptr;
   SDL_GPUShader* position_and_tex_coord_vertex_shader_ = nullptr;
   SDL_GPUShader* texture_fragment_shader_ = nullptr;
-  SDL_GPUGraphicsPipeline* solid_color_pipeline_;
-  SDL_GPUGraphicsPipeline* texture_quad_pipeline_;
+  SDL_GPUGraphicsPipeline* solid_color_pipeline_ = nullptr;
+  SDL_GPUGraphicsPipeline* texture_quad_pipeline_ = nullptr;
   SDL_GPUDevice* device_ = nullptr;
   SDL_Window* sdl_window_ = nullptr;
 
@@ -882,21 +888,21 @@ class RendererImpl : public Renderer {
   SDL_GPUTexture* depth_texture_ = nullptr;
   SDL_GPUTexture* msaa_render_texture_ = nullptr;
 
-  SDL_GPUSampleCount msaa_sample_count_;
+  SDL_GPUSampleCount msaa_sample_count_ = SDL_GPU_SAMPLECOUNT_1;
 
-  unsigned int num_sphere_vertices_;
-  unsigned int num_cylinder_wall_vertices_;
-  unsigned int num_cylinder_vertices_;
-  unsigned int num_circle_vertices_;
+  unsigned int num_sphere_vertices_ = 0;
+  unsigned int num_cylinder_wall_vertices_ = 0;
+  unsigned int num_cylinder_vertices_ = 0;
+  unsigned int num_circle_vertices_ = 0;
 
-  unsigned int sphere_vertices_offset_;
-  unsigned int cylinder_vertices_offset_;
-  unsigned int cylinder_wall_vertices_offset_;
-  unsigned int quad_vertices_offset_;
-  unsigned int circle_vertices_offset_;
+  unsigned int sphere_vertices_offset_ = 0;
+  unsigned int cylinder_vertices_offset_ = 0;
+  unsigned int cylinder_wall_vertices_offset_ = 0;
+  unsigned int quad_vertices_offset_ = 0;
+  unsigned int circle_vertices_offset_ = 0;
 
-  unsigned int textured_cylinder_wall_vertices_offset_;
-  unsigned int textured_quad_vertices_offset_;
+  unsigned int textured_cylinder_wall_vertices_offset_ = 0;
+  unsigned int textured_quad_vertices_offset_ = 0;
 
   int viewport_width_ = 0;
   int viewport_height_ = 0;

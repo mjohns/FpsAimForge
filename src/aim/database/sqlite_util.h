@@ -13,9 +13,10 @@ static bool ExecuteSqliteQuery(sqlite3* db,
   char* err_msg = nullptr;
   int rc = sqlite3_exec(db, sql, nullptr, nullptr, &err_msg);
   if (rc != SQLITE_OK) {
-    Logger::get()->warn("SQL error: {}", err_msg);
+    const char* err_str = err_msg != nullptr ? err_msg : sqlite3_errstr(rc);
+    Logger::get()->warn("SQL error: {}", err_str);
     if (error_message_out != nullptr) {
-      *error_message_out = std::format("SQL error: {}", err_msg);
+      *error_message_out = std::format("SQL error: {}", err_str);
     }
     sqlite3_free(err_msg);
     return false;
