@@ -69,6 +69,7 @@ bool TargetManager::RemoveTarget(uint16_t target_id) {
   for (Target& t : targets_) {
     if (t.id == target_id) {
       last_removed_target_ = t;
+      t = {};
       t.hidden = true;
       t.id = 0;
       removed = true;
