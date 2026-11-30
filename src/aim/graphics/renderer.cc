@@ -1,6 +1,8 @@
 #include "renderer.h"
 
 #include <cassert>
+#include <cstddef>
+#include <cstring>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 #include "SDL3/SDL_gpu.h"
@@ -11,6 +13,7 @@
 #include "aim/graphics/textures.h"
 #include "glm/mat4x4.hpp"  // IWYU pragma: keep
 #include "imgui/backends/imgui_impl_sdlgpu3.h"
+#include "imgui/backends/imgui_impl_sdlgpu3_shaders.h"
 
 namespace aim {
 namespace {
@@ -123,6 +126,10 @@ class RendererImpl : public Renderer {
       SDL_ReleaseGPUGraphicsPipeline(device_, texture_quad_pipeline_);
       texture_quad_pipeline_ = nullptr;
     }
+    if (imgui_pipeline_ != nullptr) {
+      SDL_ReleaseGPUGraphicsPipeline(device_, imgui_pipeline_);
+      imgui_pipeline_ = nullptr;
+    }
     if (packed_vertex_buffer_ != nullptr) {
       SDL_ReleaseGPUBuffer(device_, packed_vertex_buffer_);
       packed_vertex_buffer_ = nullptr;
@@ -210,6 +217,9 @@ class RendererImpl : public Renderer {
     if (!CreateSolidColorPipeline()) {
       return false;
     }
+    if (!CreateImGuiPipeline()) {
+      return false;
+    }
 
     SDL_GPUCommandBuffer* upload_command_buffer = SDL_AcquireGPUCommandBuffer(device_);
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_command_buffer);
@@ -275,13 +285,18 @@ class RendererImpl : public Renderer {
     SolidColorInstances solid_color_instances;
     UploadSolidColorInstanceData(draw_data_, &solid_color_instances, times, stopwatch, ctx);
 
-    // Setup and start a render pass
+    // Setup and start a single render pass for both the 3D scene and ImGui overlay.
     SDL_GPUColorTargetInfo target_info = {};
     target_info.clear_color = SDL_FColor{0, 0, 0, 1.0};
     target_info.load_op = SDL_GPU_LOADOP_CLEAR;
-    target_info.texture =
-        msaa_sample_count_ == SDL_GPU_SAMPLECOUNT_1 ? ctx->swapchain_texture : msaa_render_texture_;
-    target_info.store_op = SDL_GPU_STOREOP_STORE;
+    if (msaa_sample_count_ == SDL_GPU_SAMPLECOUNT_1) {
+      target_info.texture = ctx->swapchain_texture;
+      target_info.store_op = SDL_GPU_STOREOP_STORE;
+    } else {
+      target_info.texture = msaa_render_texture_;
+      target_info.resolve_texture = ctx->swapchain_texture;
+      target_info.store_op = SDL_GPU_STOREOP_RESOLVE;
+    }
     target_info.mip_level = 0;
     target_info.layer_or_depth_plane = 0;
     target_info.cycle = true;
@@ -289,12 +304,12 @@ class RendererImpl : public Renderer {
     SDL_GPUDepthStencilTargetInfo depth_stencil_target_info = {};
     depth_stencil_target_info.texture = depth_texture_;
     depth_stencil_target_info.cycle = true;
-    depth_stencil_target_info.clear_depth = 1;
+    depth_stencil_target_info.clear_depth = 1.0f;
     depth_stencil_target_info.clear_stencil = 0;
     depth_stencil_target_info.load_op = SDL_GPU_LOADOP_CLEAR;
-    depth_stencil_target_info.store_op = SDL_GPU_STOREOP_STORE;
-    depth_stencil_target_info.stencil_load_op = SDL_GPU_LOADOP_CLEAR;
-    depth_stencil_target_info.stencil_store_op = SDL_GPU_STOREOP_STORE;
+    depth_stencil_target_info.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    depth_stencil_target_info.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    depth_stencil_target_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
     times->begin_render_pass = stopwatch.GetElapsedMicros();
     ctx->render_pass =
@@ -303,6 +318,13 @@ class RendererImpl : public Renderer {
     times->render_draw_data.start = stopwatch.GetElapsedMicros();
     RenderDrawData(draw_data_, solid_color_instances, ctx);
     times->render_draw_data.end = stopwatch.GetElapsedMicros();
+
+    PushGpuDebugGroup(ctx->command_buffer, "Render ImGui");
+    times->imgui_render_draw_data = stopwatch.GetElapsedMicros();
+    ImDrawData* imgui_draw_data = ImGui::GetDrawData();
+    ImGui_ImplSDLGPU3_RenderDrawData(
+        imgui_draw_data, ctx->command_buffer, ctx->render_pass, imgui_pipeline_);
+    PopGpuDebugGroup(ctx->command_buffer);
 
     times->end_render_pass = stopwatch.GetElapsedMicros();
     SDL_EndGPURenderPass(ctx->render_pass);
@@ -419,37 +441,8 @@ class RendererImpl : public Renderer {
 
   void FinishRender(RenderContext* ctx) {
     ctx->times->finish_render.start = ctx->stopwatch->GetElapsedMicros();
-    // Setup and start a render pass
-    SDL_GPUColorTargetInfo target_info = {};
-    target_info.load_op = SDL_GPU_LOADOP_LOAD;
-    if (msaa_sample_count_ == SDL_GPU_SAMPLECOUNT_1) {
-      target_info.texture = ctx->swapchain_texture;
-      target_info.store_op = SDL_GPU_STOREOP_STORE;
-    } else {
-      target_info.texture = msaa_render_texture_;
-      target_info.resolve_texture = ctx->swapchain_texture;
-      target_info.store_op = SDL_GPU_STOREOP_RESOLVE;
-    }
-    target_info.mip_level = 0;
-    target_info.layer_or_depth_plane = 0;
-    target_info.cycle = false;
-
-    PushGpuDebugGroup(ctx->command_buffer, "Render ImGui");
-
-    ctx->times->imgui_begin_render_pass = ctx->stopwatch->GetElapsedMicros();
-    auto* imgui_render_pass = SDL_BeginGPURenderPass(ctx->command_buffer, &target_info, 1, nullptr);
-
-    ctx->times->imgui_render_draw_data = ctx->stopwatch->GetElapsedMicros();
-    ImDrawData* draw_data = ImGui::GetDrawData();
-    ImGui_ImplSDLGPU3_RenderDrawData(draw_data, ctx->command_buffer, imgui_render_pass);
-
-    ctx->times->imgui_end_render_pass = ctx->stopwatch->GetElapsedMicros();
-    SDL_EndGPURenderPass(imgui_render_pass);
-    PopGpuDebugGroup(ctx->command_buffer);
-
     ctx->times->finish_render_submit_command_buffer = ctx->stopwatch->GetElapsedMicros();
     SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
-
     ctx->times->finish_render.end = ctx->stopwatch->GetElapsedMicros();
   }
 
@@ -752,6 +745,159 @@ class RendererImpl : public Renderer {
     return true;
   }
 
+  bool CreateImGuiPipeline() {
+    const char* driver = SDL_GetGPUDeviceDriver(device_);
+    if (driver == nullptr) {
+      Logger::get()->error("ERROR: ImGuiPipeline SDL_GetGPUDeviceDriver returned null");
+      return false;
+    }
+
+    SDL_GPUShaderCreateInfo vertex_shader_info = {};
+    vertex_shader_info.entrypoint = "main";
+    vertex_shader_info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+    vertex_shader_info.num_uniform_buffers = 1;
+    vertex_shader_info.num_storage_buffers = 0;
+    vertex_shader_info.num_storage_textures = 0;
+    vertex_shader_info.num_samplers = 0;
+
+    SDL_GPUShaderCreateInfo fragment_shader_info = {};
+    fragment_shader_info.entrypoint = "main";
+    fragment_shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+    fragment_shader_info.num_samplers = 1;
+    fragment_shader_info.num_storage_buffers = 0;
+    fragment_shader_info.num_storage_textures = 0;
+    fragment_shader_info.num_uniform_buffers = 0;
+
+    if (std::strcmp(driver, "vulkan") == 0) {
+      vertex_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+      vertex_shader_info.code = spirv_vertex;
+      vertex_shader_info.code_size = sizeof(spirv_vertex);
+      fragment_shader_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+      fragment_shader_info.code = spirv_fragment;
+      fragment_shader_info.code_size = sizeof(spirv_fragment);
+    } else if (std::strcmp(driver, "direct3d12") == 0) {
+      vertex_shader_info.format = SDL_GPU_SHADERFORMAT_DXBC;
+      vertex_shader_info.code = dxbc_vertex;
+      vertex_shader_info.code_size = sizeof(dxbc_vertex);
+      fragment_shader_info.format = SDL_GPU_SHADERFORMAT_DXBC;
+      fragment_shader_info.code = dxbc_fragment;
+      fragment_shader_info.code_size = sizeof(dxbc_fragment);
+    }
+#ifdef __APPLE__
+    else {
+      SDL_GPUShaderFormat supported_formats = SDL_GetGPUShaderFormats(device_);
+      if (supported_formats & SDL_GPU_SHADERFORMAT_METALLIB) {
+        vertex_shader_info.entrypoint = "main0";
+        vertex_shader_info.format = SDL_GPU_SHADERFORMAT_METALLIB;
+        vertex_shader_info.code = metallib_vertex;
+        vertex_shader_info.code_size = sizeof(metallib_vertex);
+        fragment_shader_info.entrypoint = "main0";
+        fragment_shader_info.format = SDL_GPU_SHADERFORMAT_METALLIB;
+        fragment_shader_info.code = metallib_fragment;
+        fragment_shader_info.code_size = sizeof(metallib_fragment);
+      } else if (supported_formats & SDL_GPU_SHADERFORMAT_MSL) {
+        vertex_shader_info.entrypoint = "main0";
+        vertex_shader_info.format = SDL_GPU_SHADERFORMAT_MSL;
+        vertex_shader_info.code = msl_vertex;
+        vertex_shader_info.code_size = sizeof(msl_vertex);
+        fragment_shader_info.entrypoint = "main0";
+        fragment_shader_info.format = SDL_GPU_SHADERFORMAT_MSL;
+        fragment_shader_info.code = msl_fragment;
+        fragment_shader_info.code_size = sizeof(msl_fragment);
+      } else {
+        Logger::get()->error("ERROR: ImGuiPipeline unsupported Apple shader format");
+        return false;
+      }
+    }
+#else
+    else {
+      Logger::get()->error("ERROR: ImGuiPipeline unsupported GPU driver: {}", driver);
+      return false;
+    }
+#endif
+
+    SDL_GPUShader* vertex_shader = SDL_CreateGPUShader(device_, &vertex_shader_info);
+    if (vertex_shader == nullptr) {
+      Logger::get()->error("ERROR: ImGuiPipeline vertex SDL_CreateGPUShader failed: {}",
+                           SDL_GetError());
+      return false;
+    }
+    SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device_, &fragment_shader_info);
+    if (fragment_shader == nullptr) {
+      SDL_ReleaseGPUShader(device_, vertex_shader);
+      Logger::get()->error("ERROR: ImGuiPipeline fragment SDL_CreateGPUShader failed: {}",
+                           SDL_GetError());
+      return false;
+    }
+
+    SDL_GPUVertexBufferDescription vertex_buffer_desc[1];
+    vertex_buffer_desc[0].slot = 0;
+    vertex_buffer_desc[0].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    vertex_buffer_desc[0].instance_step_rate = 0;
+    vertex_buffer_desc[0].pitch = sizeof(ImDrawVert);
+
+    SDL_GPUVertexAttribute vertex_attributes[3];
+    vertex_attributes[0].buffer_slot = 0;
+    vertex_attributes[0].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    vertex_attributes[0].location = 0;
+    vertex_attributes[0].offset = offsetof(ImDrawVert, pos);
+
+    vertex_attributes[1].buffer_slot = 0;
+    vertex_attributes[1].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    vertex_attributes[1].location = 1;
+    vertex_attributes[1].offset = offsetof(ImDrawVert, uv);
+
+    vertex_attributes[2].buffer_slot = 0;
+    vertex_attributes[2].format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
+    vertex_attributes[2].location = 2;
+    vertex_attributes[2].offset = offsetof(ImDrawVert, col);
+
+    SDL_GPUColorTargetDescription color_target_desc[1];
+    color_target_desc[0].format = SDL_GetGPUSwapchainTextureFormat(device_, sdl_window_);
+    color_target_desc[0].blend_state = DefaultBlendState();
+
+    SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};
+    pipeline_info.vertex_shader = vertex_shader;
+    pipeline_info.fragment_shader = fragment_shader;
+    pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+
+    pipeline_info.vertex_input_state.num_vertex_buffers = 1;
+    pipeline_info.vertex_input_state.vertex_buffer_descriptions = vertex_buffer_desc;
+    pipeline_info.vertex_input_state.num_vertex_attributes = 3;
+    pipeline_info.vertex_input_state.vertex_attributes = vertex_attributes;
+
+    pipeline_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pipeline_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pipeline_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pipeline_info.rasterizer_state.enable_depth_bias = false;
+    pipeline_info.rasterizer_state.enable_depth_clip = false;
+
+    pipeline_info.multisample_state.sample_count = msaa_sample_count_;
+    pipeline_info.multisample_state.enable_mask = false;
+
+    pipeline_info.depth_stencil_state.enable_depth_test = false;
+    pipeline_info.depth_stencil_state.enable_depth_write = false;
+    pipeline_info.depth_stencil_state.enable_stencil_test = false;
+
+    pipeline_info.target_info.num_color_targets = 1;
+    pipeline_info.target_info.color_target_descriptions = color_target_desc;
+    pipeline_info.target_info.has_depth_stencil_target = true;
+    pipeline_info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+
+    imgui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info);
+
+    SDL_ReleaseGPUShader(device_, vertex_shader);
+    SDL_ReleaseGPUShader(device_, fragment_shader);
+
+    if (imgui_pipeline_ == nullptr) {
+      Logger::get()->error("ERROR: ImGuiPipeline SDL_CreateGPUGraphicsPipeline failed: {}",
+                           SDL_GetError());
+      return false;
+    }
+
+    return true;
+  }
+
   SDL_GPUGraphicsPipelineCreateInfo CreateDefaultPipelineInfo(SDL_GPUShader* vertex_shader,
                                                               SDL_GPUShader* fragment_shader,
                                                               bool use_depth = true) {
@@ -888,6 +1034,7 @@ class RendererImpl : public Renderer {
   SDL_GPUShader* texture_fragment_shader_ = nullptr;
   SDL_GPUGraphicsPipeline* solid_color_pipeline_ = nullptr;
   SDL_GPUGraphicsPipeline* texture_quad_pipeline_ = nullptr;
+  SDL_GPUGraphicsPipeline* imgui_pipeline_ = nullptr;
   SDL_GPUDevice* device_ = nullptr;
   SDL_Window* sdl_window_ = nullptr;
 
