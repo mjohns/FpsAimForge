@@ -353,7 +353,7 @@ class RendererImpl : public Renderer {
       }
       target_info.mip_level = 0;
       target_info.layer_or_depth_plane = 0;
-      target_info.cycle = false;
+      target_info.cycle = true;
       SDL_GPURenderPass* render_pass =
           SDL_BeginGPURenderPass(command_buffer, &target_info, 1, nullptr);
 
@@ -583,7 +583,7 @@ class RendererImpl : public Renderer {
         .offset = 0,
         .size = data_size,
     };
-    SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
+    SDL_UploadToGPUBuffer(copy_pass, &source, &destination, /*cycle=*/true);
 
     SDL_EndGPUCopyPass(copy_pass);
     PopGpuDebugGroup(ctx->command_buffer);
