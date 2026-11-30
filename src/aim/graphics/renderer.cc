@@ -19,6 +19,18 @@ constexpr const int kQuadNumVertices = 6;
 constexpr const float kMaxDistance = 1500.0f;
 constexpr const u32 kMaxSolidColorInstances = 1500;
 
+void PushGpuDebugGroup(SDL_GPUCommandBuffer* command_buffer, const char* name) {
+  if constexpr (kIsDebugBuild) {
+    SDL_PushGPUDebugGroup(command_buffer, name);
+  }
+}
+
+void PopGpuDebugGroup(SDL_GPUCommandBuffer* command_buffer) {
+  if constexpr (kIsDebugBuild) {
+    SDL_PopGPUDebugGroup(command_buffer);
+  }
+}
+
 SDL_GPUShader* LoadShader(SDL_GPUDevice* device,
                           const std::filesystem::path& shader_dir,
                           const std::string& shader_name,
@@ -422,7 +434,7 @@ class RendererImpl : public Renderer {
     target_info.layer_or_depth_plane = 0;
     target_info.cycle = false;
 
-    SDL_PushGPUDebugGroup(ctx->command_buffer, "Render ImGui");
+    PushGpuDebugGroup(ctx->command_buffer, "Render ImGui");
 
     ctx->times->imgui_begin_render_pass = ctx->stopwatch->GetElapsedMicros();
     auto* imgui_render_pass = SDL_BeginGPURenderPass(ctx->command_buffer, &target_info, 1, nullptr);
@@ -433,7 +445,7 @@ class RendererImpl : public Renderer {
 
     ctx->times->imgui_end_render_pass = ctx->stopwatch->GetElapsedMicros();
     SDL_EndGPURenderPass(imgui_render_pass);
-    SDL_PopGPUDebugGroup(ctx->command_buffer);
+    PopGpuDebugGroup(ctx->command_buffer);
 
     ctx->times->finish_render_submit_command_buffer = ctx->stopwatch->GetElapsedMicros();
     SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
@@ -445,17 +457,17 @@ class RendererImpl : public Renderer {
   void RenderDrawData(const DrawData& draw_data,
                       const SolidColorInstances& solid_color_instances,
                       RenderContext* ctx) {
-    SDL_PushGPUDebugGroup(ctx->command_buffer, "Render Scene");
+    PushGpuDebugGroup(ctx->command_buffer, "Render Scene");
     RenderTextureWallsDrawData(draw_data, ctx);
     RenderSolidColorDrawData(draw_data, solid_color_instances, ctx);
-    SDL_PopGPUDebugGroup(ctx->command_buffer);
+    PopGpuDebugGroup(ctx->command_buffer);
   }
 
   void RenderTextureWallsDrawData(const DrawData& draw_data, RenderContext* ctx) {
     if (draw_data.texture_walls.empty()) {
       return;
     }
-    SDL_PushGPUDebugGroup(ctx->command_buffer, "Render TextureWalls");
+    PushGpuDebugGroup(ctx->command_buffer, "Render TextureWalls");
     Texture* last_bound_texture = nullptr;
 
     SDL_BindGPUGraphicsPipeline(ctx->render_pass, texture_quad_pipeline_);
@@ -493,7 +505,7 @@ class RendererImpl : public Renderer {
       SDL_DrawGPUPrimitives(ctx->render_pass, num_vertices, 1, offset, 0);
     }
 
-    SDL_PopGPUDebugGroup(ctx->command_buffer);
+    PopGpuDebugGroup(ctx->command_buffer);
   }
 
   void AddSolidColorInstancesOfType(std::vector<SolidColorInstanceData>& dest,
@@ -551,7 +563,7 @@ class RendererImpl : public Renderer {
 
     times->upload_instance_data.start = stopwatch.GetElapsedMicros();
 
-    SDL_PushGPUDebugGroup(ctx->command_buffer, "Upload SolidColor");
+    PushGpuDebugGroup(ctx->command_buffer, "Upload SolidColor");
 
     times->upload_instance_data_memcpy.start = stopwatch.GetElapsedMicros();
     u32 data_size = sizeof(SolidColorInstanceData) * instances->instances.size();
@@ -574,7 +586,7 @@ class RendererImpl : public Renderer {
     SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
 
     SDL_EndGPUCopyPass(copy_pass);
-    SDL_PopGPUDebugGroup(ctx->command_buffer);
+    PopGpuDebugGroup(ctx->command_buffer);
     times->upload_instance_data.end = stopwatch.GetElapsedMicros();
     times->upload_instance_data_copy_pass.end = times->upload_instance_data.end;
   }
@@ -586,7 +598,7 @@ class RendererImpl : public Renderer {
       return;
     }
 
-    SDL_PushGPUDebugGroup(ctx->command_buffer, "Render SolidColor");
+    PushGpuDebugGroup(ctx->command_buffer, "Render SolidColor");
 
     SDL_BindGPUGraphicsPipeline(ctx->render_pass, solid_color_pipeline_);
     // Bind instance data.
@@ -644,7 +656,7 @@ class RendererImpl : public Renderer {
                             0);
     }
 
-    SDL_PopGPUDebugGroup(ctx->command_buffer);
+    PopGpuDebugGroup(ctx->command_buffer);
   }
 
   SDL_GPUColorTargetBlendState DefaultBlendState() {
