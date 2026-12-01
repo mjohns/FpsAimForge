@@ -615,7 +615,23 @@ TEST_F(BundleFunctionalTest, GetGithubRepoNameFromUrl) {
               StrEq("mjohns/FpsAimForgeBundles"));
   EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/mjohns/FpsAimForgeBundles.git"),
               StrEq("mjohns/FpsAimForgeBundles"));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/mjohns/FpsAimForgeBundles/"),
+              StrEq("mjohns/FpsAimForgeBundles"));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/my-org/my_repo.v2"),
+              StrEq("my-org/my_repo.v2"));
   EXPECT_THAT(GetGithubRepoNameFromUrl("https://foo.com/mjohns/FpsAimForgeBundles"), StrEq(""));
+
+  // Reject path injection, extra segments, traversal, queries, fragments, and malformed repos.
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/mjohns"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/mjohns/"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com//repo"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/repo/extra"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/.."), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/../owner"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/repo?branch=evil"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/repo#frag"), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/repo%2f.."), StrEq(""));
+  EXPECT_THAT(GetGithubRepoNameFromUrl("https://github.com/owner/repo "), StrEq(""));
 }
 
 TEST_F(BundleFunctionalTest, RejectsPathTraversalInBundlesAndPacks) {

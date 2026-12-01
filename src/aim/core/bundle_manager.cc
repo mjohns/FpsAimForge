@@ -6,6 +6,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/strings/match.h"
 #include "absl/strings/strip.h"
 #include "aim/common/collections.h"
 #include "aim/common/files.h"
@@ -747,14 +748,49 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
   return pack;
 }
 
+namespace {
+
+bool IsValidGithubSegment(std::string_view segment) {
+  if (segment.empty() || segment == "." || segment == "..") {
+    return false;
+  }
+  for (char c : segment) {
+    unsigned char uc = static_cast<unsigned char>(c);
+    bool ok = std::isalnum(uc) || c == '_' || c == '.' || c == '-';
+    if (!ok) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
 std::string GetGithubRepoNameFromUrl(const std::string& url) {
-  std::string_view base_url = "https://github.com/";
-  if (!url.starts_with(base_url)) {
+  constexpr std::string_view kBaseUrl = "https://github.com/";
+  if (!absl::StartsWithIgnoreCase(url, kBaseUrl)) {
     return "";
   }
-  std::string_view repo = absl::StripPrefix(url, base_url);
-  repo = absl::StripSuffix(repo, ".git");
-  return std::string(repo);
+  std::string_view remainder = std::string_view(url).substr(kBaseUrl.size());
+  if (remainder.ends_with('/')) {
+    remainder.remove_suffix(1);
+  }
+  remainder = absl::StripSuffix(remainder, ".git");
+
+  size_t slash = remainder.find('/');
+  if (slash == std::string_view::npos) {
+    return "";
+  }
+  if (remainder.find('/', slash + 1) != std::string_view::npos) {
+    return "";
+  }
+
+  std::string_view owner = remainder.substr(0, slash);
+  std::string_view repo = remainder.substr(slash + 1);
+  if (!IsValidGithubSegment(owner) || !IsValidGithubSegment(repo)) {
+    return "";
+  }
+  return std::format("{}/{}", owner, repo);
 }
 
 }  // namespace aim
