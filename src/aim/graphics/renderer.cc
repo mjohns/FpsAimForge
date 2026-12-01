@@ -369,6 +369,47 @@ class RendererImpl : public Renderer {
     SDL_SubmitGPUCommandBuffer(command_buffer);
   }
 
+  void ReleaseSwapchain(RenderContext* ctx) {
+    if (ctx == nullptr || ctx->command_buffer == nullptr) {
+      return;
+    }
+    ctx->times->submit_swapchain_command_buffer = ctx->stopwatch->GetElapsedMicros();
+    if (ctx->swapchain_texture != nullptr) {
+      SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
+    } else {
+      SDL_CancelGPUCommandBuffer(ctx->command_buffer);
+    }
+    ctx->command_buffer = nullptr;
+    ctx->swapchain_texture = nullptr;
+  }
+
+  bool AcquireSwapchain(RenderContext* ctx) override {
+    assert(ctx != nullptr);
+    ctx->times->start_render.start = ctx->stopwatch->GetElapsedMicros();
+    ctx->command_buffer = SDL_AcquireGPUCommandBuffer(device_);
+    if (ctx->command_buffer == nullptr) {
+      ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+      return false;
+    }
+    ctx->swapchain_texture = nullptr;
+    Uint32 width = 0;
+    Uint32 height = 0;
+    ctx->times->acquire_swapchain = ctx->stopwatch->GetElapsedMicros();
+    if (!SDL_AcquireGPUSwapchainTexture(
+            ctx->command_buffer, sdl_window_, &ctx->swapchain_texture, &width, &height)) {
+      ctx->swapchain_texture = nullptr;
+    }
+
+    if (ctx->swapchain_texture == nullptr || width == 0 || height == 0) {
+      ReleaseSwapchain(ctx);
+      ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+      return false;
+    }
+
+    ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+    return true;
+  }
+
   void RenderScenario(const glm::mat4& projection,
                       const Room& room,
                       ShotType::TypeCase shot_type,
@@ -382,40 +423,33 @@ class RendererImpl : public Renderer {
       ctx = &ctx_local;
     }
 
-    if (StartRender(ctx)) {
+    if (PrepareRender(ctx)) {
       DrawScenario(projection, room, shot_type, theme, health_bar, targets, look_at, ctx);
       FinishRender(ctx);
     }
   }
 
-  bool StartRender(RenderContext* ctx) {
-    ctx->times->start_render.start = ctx->stopwatch->GetElapsedMicros();
+  bool PrepareRender(RenderContext* ctx) {
     ImGui::Render();
     ImDrawData* draw_data = ImGui::GetDrawData();
     const bool is_minimized =
         (draw_data->DisplaySize.x <= 0.0f || draw_data->DisplaySize.y <= 0.0f);
-    ctx->command_buffer = SDL_AcquireGPUCommandBuffer(device_);
-    if (ctx->command_buffer == nullptr) {
-      ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+    if (is_minimized) {
+      ReleaseSwapchain(ctx);
       return false;
     }
-    ctx->swapchain_texture = nullptr;
-    ctx->times->acquire_swapchain = ctx->stopwatch->GetElapsedMicros();
-    if (!SDL_AcquireGPUSwapchainTexture(
-            ctx->command_buffer, sdl_window_, &ctx->swapchain_texture, nullptr, nullptr)) {
-      ctx->swapchain_texture = nullptr;
+
+    if (ctx->command_buffer == nullptr && !AcquireSwapchain(ctx)) {
+      return false;
     }
 
-    if (ctx->swapchain_texture == nullptr || is_minimized) {
-      ctx->times->submit_swapchain_command_buffer = ctx->stopwatch->GetElapsedMicros();
-      SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
-      ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
+    if (ctx->swapchain_texture == nullptr) {
+      ReleaseSwapchain(ctx);
       return false;
     }
 
     ctx->times->imgui_prepare_draw_data = ctx->stopwatch->GetElapsedMicros();
     ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, ctx->command_buffer);
-    ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
     return true;
   }
 
@@ -451,6 +485,8 @@ class RendererImpl : public Renderer {
 
     ctx->times->finish_render_submit_command_buffer = ctx->stopwatch->GetElapsedMicros();
     SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
+    ctx->command_buffer = nullptr;
+    ctx->swapchain_texture = nullptr;
 
     ctx->times->finish_render.end = ctx->stopwatch->GetElapsedMicros();
   }

@@ -418,6 +418,11 @@ class ReplayViewerScreen : public Screen {
       return;
     }
 
+    RenderContext ctx;
+    if (!app_.renderer().AcquireSwapchain(&ctx)) {
+      return;
+    }
+
     timer_.OnStartRender();
     auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
 
@@ -543,7 +548,8 @@ class ReplayViewerScreen : public Screen {
                                    theme_,
                                    settings_.health_bar(),
                                    replay_view_->target_manager.GetTargets(),
-                                   look_at);
+                                   look_at,
+                                   &ctx);
 
     if (replay_view_->IsDone()) {
       Pause();

@@ -21,6 +21,20 @@ struct RenderContext {
     stopwatch = &default_stopwatch_;
     times = &default_times_;
   }
+  RenderContext(const RenderContext&) = delete;
+  RenderContext& operator=(const RenderContext&) = delete;
+
+  ~RenderContext() {
+    if (command_buffer != nullptr) {
+      if (swapchain_texture != nullptr) {
+        SDL_SubmitGPUCommandBuffer(command_buffer);
+      } else {
+        SDL_CancelGPUCommandBuffer(command_buffer);
+      }
+      command_buffer = nullptr;
+      swapchain_texture = nullptr;
+    }
+  }
 
   SDL_GPUCommandBuffer* command_buffer = nullptr;
   SDL_GPUTexture* swapchain_texture = nullptr;
@@ -39,6 +53,9 @@ class Renderer {
   virtual ~Renderer() {}
 
   virtual void RenderImGui(std::optional<ImVec4> explicit_clear_color = {}) = 0;
+
+  // Acquires a command buffer and swapchain texture into `ctx`.
+  virtual bool AcquireSwapchain(RenderContext* ctx) = 0;
 
   virtual void RenderScenario(const glm::mat4& projection,
                               const Room& room,

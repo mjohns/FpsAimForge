@@ -458,6 +458,10 @@ void Scenario::OnWaitingForClickTick() {
   if (!do_render) {
     return;
   }
+  RenderContext ctx;
+  if (!app_.renderer().AcquireSwapchain(&ctx)) {
+    return;
+  }
   timer_.OnStartRender();
   auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
 
@@ -520,7 +524,8 @@ void Scenario::OnWaitingForClickTick() {
                                  theme_,
                                  settings_.health_bar(),
                                  target_manager_.GetTargets(),
-                                 look_at_);
+                                 look_at_,
+                                 &ctx);
 }
 
 void Scenario::OnStartCountdownClickTick() {
@@ -537,6 +542,10 @@ void Scenario::OnStartCountdownClickTick() {
   timer_.OnStartFrame();
   bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
   if (!do_render) {
+    return;
+  }
+  RenderContext ctx;
+  if (!app_.renderer().AcquireSwapchain(&ctx)) {
     return;
   }
   timer_.OnStartRender();
@@ -594,7 +603,8 @@ void Scenario::OnStartCountdownClickTick() {
                                  theme_,
                                  settings_.health_bar(),
                                  target_manager_.GetTargets(),
-                                 look_at_);
+                                 look_at_,
+                                 &ctx);
 }
 
 void Scenario::MaybeHandleMovement() {
@@ -725,8 +735,18 @@ void Scenario::OnRunningTick() {
     return;
   }
 
-  timer_.OnStartRender();
   current_times_.render.start = timer_.GetElapsedMicros();
+  RenderContext ctx;
+  ctx.stopwatch = &timer_.run_stopwatch();
+  ctx.times = &current_times_;
+  if (!app_.renderer().AcquireSwapchain(&ctx)) {
+    current_times_.render.start = 0;
+    current_times_.render.end = 0;
+    UpdatePerfStats();
+    return;
+  }
+
+  timer_.OnStartRender();
   auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
 
   ImGui::NewSdlFrame();
@@ -750,9 +770,6 @@ void Scenario::OnRunningTick() {
 
   ImGui::End();
 
-  RenderContext ctx;
-  ctx.stopwatch = &timer_.run_stopwatch();
-  ctx.times = &current_times_;
   app_.renderer().RenderScenario(projection_,
                                  def_.room(),
                                  def_.shot_type().type_case(),
