@@ -96,6 +96,13 @@ void DrawPerformanceStats(const RunPerformanceStats& stats) {
                  stats.top_events_count);
   ImGui::TextFmt("Update time: {:.2f}ms",
                  (worst_times.update_end - worst_times.update_start) / 1000.0);
+  if (worst_times.failed_acquire_swapchain_count > 0) {
+    ImGui::TextFmt("Failed acquire swapchain: {:L}", worst_times.failed_acquire_swapchain_count);
+  }
+  if (worst_times.failed_acquire_command_buffer_count > 0) {
+    ImGui::TextFmt("Failed acquire command buffer: {:L}",
+                   worst_times.failed_acquire_command_buffer_count);
+  }
   if (worst_times.render.start > 0) {
     ImGui::TextFmt("Render time: {:.2f}ms", worst_times.render.GetSeconds() * 1000.0);
     ImGui::Indent();
@@ -121,9 +128,17 @@ void DrawPerformanceStats(const RunPerformanceStats& stats) {
     ImGui::TreePop();
   }
 
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Spacing();
+  ImGui::SpacedSeparator();
+
+  if (stats.failed_acquire_swapchain_count > 0) {
+    ImGui::TextFmt("Failed swapchain acquires: {:L}", stats.failed_acquire_swapchain_count);
+    ImGui::SpacedSeparator();
+  }
+  if (stats.failed_acquire_command_buffer_count > 0) {
+    ImGui::TextFmt("Failed command buffer acquires: {:L}",
+                   stats.failed_acquire_command_buffer_count);
+    ImGui::SpacedSeparator();
+  }
 
   ImGui::Text("Total Times (ms)");
   ImGui::Indent();

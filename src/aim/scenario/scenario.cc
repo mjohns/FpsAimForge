@@ -850,6 +850,9 @@ void Scenario::UpdatePerfStats() {
   }
   perf_stats_.top_events_count =
       std::max(current_times_.events_count, perf_stats_.top_events_count);
+  perf_stats_.failed_acquire_swapchain_count += current_times_.failed_acquire_swapchain_count;
+  perf_stats_.failed_acquire_command_buffer_count +=
+      current_times_.failed_acquire_command_buffer_count;
 }
 
 void Scenario::DoneAdjustingCrosshairSize() {

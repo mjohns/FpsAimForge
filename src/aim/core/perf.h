@@ -54,6 +54,8 @@ struct FrameTimes {
 
   i64 events_count = 0;
   i64 mouse_events_count = 0;
+  i64 failed_acquire_swapchain_count = 0;
+  i64 failed_acquire_command_buffer_count = 0;
 
   TimeSpan render;
   TimeSpan build_draw_data;
@@ -102,6 +104,8 @@ struct RunPerformanceStats {
   FrameTimes worst_times{};
   i64 worst_times_micros = 0;
   i64 top_events_count = 0;
+  i64 failed_acquire_swapchain_count = 0;
+  i64 failed_acquire_command_buffer_count = 0;
   TimeHistogram total_time_histogram{};
   TimeHistogram render_time_histogram{};
   TimeHistogram update_time_histogram{};

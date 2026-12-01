@@ -388,6 +388,7 @@ class RendererImpl : public Renderer {
     ctx->times->start_render.start = ctx->stopwatch->GetElapsedMicros();
     ctx->command_buffer = SDL_AcquireGPUCommandBuffer(device_);
     if (ctx->command_buffer == nullptr) {
+      ctx->times->failed_acquire_command_buffer_count++;
       ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
       return false;
     }
@@ -401,6 +402,7 @@ class RendererImpl : public Renderer {
     }
 
     if (ctx->swapchain_texture == nullptr || width == 0 || height == 0) {
+      ctx->times->failed_acquire_swapchain_count++;
       ReleaseSwapchain(ctx);
       ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
       return false;
