@@ -312,8 +312,7 @@ class ReplayView {
           bool old_enough_target = replay_frame_number > added_on_frame;
           Target* target = target_manager.GetMutableTarget(target_id);
 
-          if (old_enough_target && target != nullptr &&
-              start_index <= replay.target_data.size() &&
+          if (old_enough_target && target != nullptr && start_index <= replay.target_data.size() &&
               data_channel < replay.target_data.size() - start_index) {
             const ReplayTargetData& data = replay.target_data[start_index + data_channel];
             if (data.radius > 0) {

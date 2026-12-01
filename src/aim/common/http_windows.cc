@@ -236,11 +236,10 @@ bool DownloadFile(const std::string& url,
     if (absl::SimpleAtoi(*content_length_str, &content_length)) {
       auto maybe_reserve = ComputeSafeDownloadReserveSize(content_length);
       if (!maybe_reserve) {
-        Logger::get()->warn(
-            "Refusing download from {} with Content-Length {} exceeding limit {}",
-            url,
-            content_length,
-            kMaxHttpDownloadBytes);
+        Logger::get()->warn("Refusing download from {} with Content-Length {} exceeding limit {}",
+                            url,
+                            content_length,
+                            kMaxHttpDownloadBytes);
         return false;
       }
       download->content.reserve(*maybe_reserve);

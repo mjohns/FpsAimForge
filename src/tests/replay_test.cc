@@ -21,9 +21,14 @@ TEST(ReplayTest, RecorderHandlesInvalidAndOverflowingParametersSafely) {
 
   // Negative duration must not underflow size_t in resize().
   {
-    ReplayRecorder recorder(
-        "Test", room, ShotType::kClickSingle, /*replay_fps=*/120, /*duration_seconds=*/-10, 3, true,
-        true);
+    ReplayRecorder recorder("Test",
+                            room,
+                            ShotType::kClickSingle,
+                            /*replay_fps=*/120,
+                            /*duration_seconds=*/-10,
+                            3,
+                            true,
+                            true);
     ASSERT_NE(recorder.replay(), nullptr);
     EXPECT_TRUE(recorder.replay()->pitch_yaws.empty());
     EXPECT_TRUE(recorder.replay()->target_data.empty());

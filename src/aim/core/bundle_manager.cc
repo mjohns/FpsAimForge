@@ -663,9 +663,8 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
 
   mz_uint num_files = mz_zip_reader_get_num_files(&zip_archive);
   if (num_files > kMaxBundlePackZipEntries) {
-    Logger::get()->warn("Refusing bundle pack zip with {} entries (max {})",
-                        num_files,
-                        kMaxBundlePackZipEntries);
+    Logger::get()->warn(
+        "Refusing bundle pack zip with {} entries (max {})", num_files, kMaxBundlePackZipEntries);
     return {};
   }
 
@@ -716,8 +715,8 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
 
     BoundedZipExtractState extract_state;
     extract_state.max_bytes = entry_max_bytes;
-    extract_state.content.reserve(
-        std::min<size_t>(static_cast<size_t>(file_stat.m_uncomp_size), kMaxZipEntryPreReserveBytes));
+    extract_state.content.reserve(std::min<size_t>(static_cast<size_t>(file_stat.m_uncomp_size),
+                                                   kMaxZipEntryPreReserveBytes));
 
     mz_bool ok = mz_zip_reader_extract_to_callback(
         &zip_archive, i, BoundedZipWriteCallback, &extract_state, 0);

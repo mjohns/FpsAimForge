@@ -130,8 +130,7 @@ bool DownloadFile(const std::string& url,
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kHttpConnectTimeoutSeconds);
   curl_easy_setopt(curl, CURLOPT_TIMEOUT, kHttpRequestTimeoutSeconds);
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-  curl_easy_setopt(
-      curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kMaxHttpDownloadBytes));
+  curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kMaxHttpDownloadBytes));
 
   CURLcode res = curl_easy_perform(curl);
 
