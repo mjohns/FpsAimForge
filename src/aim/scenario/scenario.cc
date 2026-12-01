@@ -90,6 +90,24 @@ bool ShouldRecordReplay(ScenarioDef& def,
   return true;
 }
 
+std::vector<SDL_Scancode> GetScancodes(const KeyMapping& mapping) {
+  std::vector<SDL_Scancode> scancodes;
+  auto add_scancode = [&](const std::string& key_name) {
+    if (key_name.empty()) {
+      return;
+    }
+    SDL_Scancode scancode = SDL_GetScancodeFromName(key_name.c_str());
+    if (scancode != SDL_SCANCODE_UNKNOWN) {
+      scancodes.push_back(scancode);
+    }
+  };
+  add_scancode(mapping.mapping1());
+  add_scancode(mapping.mapping2());
+  add_scancode(mapping.mapping3());
+  add_scancode(mapping.mapping4());
+  return scancodes;
+}
+
 }  // namespace
 
 Scenario::~Scenario() {
@@ -190,6 +208,12 @@ void Scenario::RefreshState() {
   crosshair_ = app_.settings_manager().GetCurrentCrosshair();
   crosshair_size_ = settings_.crosshair_size();
   theme_ = app_.settings_manager().GetCurrentTheme();
+
+  const Keybinds& keybinds = settings_.keybinds();
+  movement_scancodes_.left = GetScancodes(keybinds.left());
+  movement_scancodes_.right = GetScancodes(keybinds.right());
+  movement_scancodes_.forward = GetScancodes(keybinds.forward());
+  movement_scancodes_.back = GetScancodes(keybinds.back());
 
   {
     auto& h = theme_.health_bar();
@@ -584,33 +608,25 @@ void Scenario::MaybeHandleMovement() {
 
   const bool* keyboard_state = SDL_GetKeyboardState(nullptr);
 
-  auto should_move_direction = [=](const KeyMapping& mapping) {
-    auto should_move_direction_single_key = [=](const std::string& key_name) {
-      if (key_name.empty()) {
-        return false;
+  auto is_any_pressed = [keyboard_state](const std::vector<SDL_Scancode>& scancodes) {
+    for (SDL_Scancode scancode : scancodes) {
+      if (keyboard_state[scancode]) {
+        return true;
       }
-      auto scancode = SDL_GetScancodeFromName(key_name.c_str());
-      if (scancode != SDL_SCANCODE_UNKNOWN) {
-        return keyboard_state[scancode];
-      }
-      return false;
-    };
-    return should_move_direction_single_key(mapping.mapping1()) ||
-           should_move_direction_single_key(mapping.mapping2()) ||
-           should_move_direction_single_key(mapping.mapping3()) ||
-           should_move_direction_single_key(mapping.mapping4());
+    }
+    return false;
   };
 
-  bool strafe_left = should_move_direction(settings_.keybinds().left());
-  bool strafe_right = should_move_direction(settings_.keybinds().right());
+  bool strafe_left = is_any_pressed(movement_scancodes_.left);
+  bool strafe_right = is_any_pressed(movement_scancodes_.right);
   if (strafe_left && strafe_right) {
     // cancel out movement
     strafe_left = false;
     strafe_right = false;
   }
 
-  bool forward = should_move_direction(settings_.keybinds().forward());
-  bool back = should_move_direction(settings_.keybinds().back());
+  bool forward = is_any_pressed(movement_scancodes_.forward);
+  bool back = is_any_pressed(movement_scancodes_.back);
   if (forward && back) {
     // cancel out movement
     forward = false;

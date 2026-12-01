@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include "aim/audio/sound_manager.h"
 #include "aim/core/camera.h"
@@ -153,6 +154,13 @@ class Scenario : public Screen {
 
   bool movement_enabled();
 
+  struct MovementScancodes {
+    std::vector<SDL_Scancode> left;
+    std::vector<SDL_Scancode> right;
+    std::vector<SDL_Scancode> forward;
+    std::vector<SDL_Scancode> back;
+  };
+
   i64 num_state_updates_ = 0;
   float state_updates_per_second_ = 0;
   int fps_ = 0;
@@ -186,6 +194,7 @@ class Scenario : public Screen {
   float target_score_ = 0;
   std::string shot_type_string_;
   bool force_enable_movement_ = false;
+  MovementScancodes movement_scancodes_;
 };
 
 }  // namespace aim
