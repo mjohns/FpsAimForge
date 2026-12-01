@@ -220,8 +220,8 @@ class UpdateBundlePackInfoDialog {
         return std::format("Bundle pack \"{}\" already exists", info_.bundle_pack_name());
       }
       auto base_path = app_.file_system().GetUserDataPath("bundles");
-      auto source_file = ResolveFileUnderDirectory(
-          base_path, original_info_.bundle_pack_name() + ".pack.bin");
+      auto source_file =
+          ResolveFileUnderDirectory(base_path, original_info_.bundle_pack_name() + ".pack.bin");
       auto target_file =
           ResolveFileUnderDirectory(base_path, info_.bundle_pack_name() + ".pack.bin");
       if (!target_file) {

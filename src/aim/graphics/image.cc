@@ -118,10 +118,8 @@ SDL_Surface* LoadImageSurface(const std::filesystem::path& path) {
   if (surface->w <= 0 || surface->h <= 0 ||
       !IsValidImageDimensions(static_cast<uint64_t>(surface->w),
                               static_cast<uint64_t>(surface->h))) {
-    Logger::get()->warn("Decoded image {} has invalid dimensions {}x{}",
-                        path.string(),
-                        surface->w,
-                        surface->h);
+    Logger::get()->warn(
+        "Decoded image {} has invalid dimensions {}x{}", path.string(), surface->w, surface->h);
     SDL_DestroySurface(surface);
     return nullptr;
   }

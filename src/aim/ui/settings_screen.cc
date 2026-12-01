@@ -708,8 +708,7 @@ class SettingsScreen : public UiScreen {
 
     bool has_proximity_sounds = updater_.settings.has_proximity_max_shots_per_second() ||
                                 updater_.settings.has_proximity_min_shots_per_second();
-    ImGui::InputBool("Proximity tracking shots per second",
-                     CreateBoolField(&has_proximity_sounds));
+    ImGui::InputBool("Proximity tracking shots per second", CreateBoolField(&has_proximity_sounds));
 
     if (has_proximity_sounds) {
       ImGui::Indent();

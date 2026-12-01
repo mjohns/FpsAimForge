@@ -53,9 +53,8 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
 
   const size_t row_bytes = static_cast<size_t>(image.width()) * 4;
   if (image_surface->pitch < 0 || static_cast<size_t>(image_surface->pitch) < row_bytes) {
-    Logger::get()->error("Invalid surface pitch {} for texture {}",
-                         image_surface->pitch,
-                         path.string());
+    Logger::get()->error(
+        "Invalid surface pitch {} for texture {}", image_surface->pitch, path.string());
     SDL_DestroySurface(image_surface);
     return;
   }

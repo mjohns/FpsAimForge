@@ -327,17 +327,17 @@ class ScenarioManagerImpl : public ScenarioManager {
 
       for (auto& entry : scenario_map_) {
         new_names->push_back(entry.second.name);
-        //auto shot_type = entry.second.def.shot_type().type_case();
-        //if (entry.second.def.has_reference_def()) {
-        //  auto scenario = GetEvaluatedScenarioDef(entry.second.name);
-        //  if (scenario) {
-        //    shot_type = scenario->shot_type().type_case();
-        //  }
-        //}
-        //bool add_poke = shot_type == ShotType::kClickSingle;
-        //if (add_poke) {
-        //  new_names->push_back(entry.second.name + " Poke");
-        //}
+        // auto shot_type = entry.second.def.shot_type().type_case();
+        // if (entry.second.def.has_reference_def()) {
+        //   auto scenario = GetEvaluatedScenarioDef(entry.second.name);
+        //   if (scenario) {
+        //     shot_type = scenario->shot_type().type_case();
+        //   }
+        // }
+        // bool add_poke = shot_type == ShotType::kClickSingle;
+        // if (add_poke) {
+        //   new_names->push_back(entry.second.name + " Poke");
+        // }
       }
       SortScenarioNames(new_names.get());
 

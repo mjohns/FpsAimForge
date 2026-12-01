@@ -536,8 +536,7 @@ class AimDbImpl : public AimDb {
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     if (rc != SQLITE_DONE) {
-      Logger::get()->warn(
-          "Failed to rename {} to {}: {}", old_name, new_name, sqlite3_errmsg(db_));
+      Logger::get()->warn("Failed to rename {} to {}: {}", old_name, new_name, sqlite3_errmsg(db_));
       return existing_id;
     }
 

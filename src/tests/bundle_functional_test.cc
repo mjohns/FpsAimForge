@@ -639,8 +639,7 @@ TEST_F(BundleFunctionalTest, RejectsPathTraversalInBundlesAndPacks) {
   // Outside files must still exist with original content.
   EXPECT_THAT(ReadFileContentAsString(outside_bundle),
               Optional(::testing::StartsWith("keep_bundle")));
-  EXPECT_THAT(ReadFileContentAsString(outside_pack),
-              Optional(::testing::StartsWith("keep_pack")));
+  EXPECT_THAT(ReadFileContentAsString(outside_pack), Optional(::testing::StartsWith("keep_pack")));
 
   // Pack containing invalid/traversal bundle names must skip them on load.
   BundlePack crafted_pack;

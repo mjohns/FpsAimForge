@@ -57,15 +57,13 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
 
   if (room.type_case() == Room::kSimpleRoom) {
     SimpleRoom* simple = room.mutable_simple_room();
-    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Width")
-                          .set_step(1, 25)
-                          .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(SimpleRoom, simple, width));
+    ImGui::InputFloat(
+        ImGui::InputFloatParams::WithLabelAsId("Width").set_step(1, 25).set_width(char_x * 12),
+        PROTO_FLOAT_FIELD(SimpleRoom, simple, width));
 
-    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Height")
-                          .set_step(1, 25)
-                          .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(SimpleRoom, simple, height));
+    ImGui::InputFloat(
+        ImGui::InputFloatParams::WithLabelAsId("Height").set_step(1, 25).set_width(char_x * 12),
+        PROTO_FLOAT_FIELD(SimpleRoom, simple, height));
 
     ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Depth")
                           .set_is_optional()
@@ -79,18 +77,16 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
 
   if (room.type_case() == Room::kBarrelRoom) {
     BarrelRoom* barrel = room.mutable_barrel_room();
-    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Radius")
-                          .set_step(1, 5)
-                          .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(BarrelRoom, barrel, radius));
+    ImGui::InputFloat(
+        ImGui::InputFloatParams::WithLabelAsId("Radius").set_step(1, 5).set_width(char_x * 12),
+        PROTO_FLOAT_FIELD(BarrelRoom, barrel, radius));
   }
 
   if (room.type_case() == Room::kCylinderRoom) {
     CylinderRoom* cylinder = room.mutable_cylinder_room();
-    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Height")
-                          .set_step(1, 10)
-                          .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(CylinderRoom, cylinder, height));
+    ImGui::InputFloat(
+        ImGui::InputFloatParams::WithLabelAsId("Height").set_step(1, 10).set_width(char_x * 12),
+        PROTO_FLOAT_FIELD(CylinderRoom, cylinder, height));
 
     bool use_width_degrees = cylinder->width_degrees() > 0;
     ImGui::InputBool("Width as degrees", CreateBoolField(&use_width_degrees));
@@ -109,22 +105,19 @@ void DrawRoomEditorInputs(Room& room, CameraUpdates* camera_updates) {
       cylinder->clear_width();
       current_width_degrees = cylinder->width_degrees();
     } else {
-      ImGui::InputFloat(ImGui::InputFloatParams("Width")
-                            .set_min(1)
-                            .set_default(100)
-                            .set_step(1, 10)
-                            .set_width(char_x * 12),
-                        PROTO_FLOAT_FIELD(CylinderRoom, cylinder, width));
+      ImGui::InputFloat(
+          ImGui::InputFloatParams("Width").set_min(1).set_default(100).set_step(1, 10).set_width(
+              char_x * 12),
+          PROTO_FLOAT_FIELD(CylinderRoom, cylinder, width));
       cylinder->clear_width_degrees();
       float perimeter = cylinder->radius() * glm::two_pi<float>();
       current_width_degrees = perimeter > 0 ? (cylinder->width() / perimeter) * 360.0f : 0.0f;
     }
 
-    ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Radius")
-                          .set_min(1)
-                          .set_step(1, 10)
-                          .set_width(char_x * 12),
-                      PROTO_FLOAT_FIELD(CylinderRoom, cylinder, radius));
+    ImGui::InputFloat(
+        ImGui::InputFloatParams::WithLabelAsId("Radius").set_min(1).set_step(1, 10).set_width(
+            char_x * 12),
+        PROTO_FLOAT_FIELD(CylinderRoom, cylinder, radius));
 
     ImGui::InputFloat(ImGui::InputFloatParams::WithLabelAsId("Sides")
                           .set_is_optional()

@@ -17,7 +17,7 @@ namespace {
 const ImVec4 kTopThresholdColor(0.9, 0.2, 0.4, 0.9);
 const ImVec4 kMidThresholdColor(0.4, 0.4, 0.5, 0.7);
 const ImVec4 kMovingAverageColor(0.35, 0.58, 0.44, 0.7);
-//const ImVec4 kBrightGreen(0.35, 0.8, 0.5, 0.9);
+// const ImVec4 kBrightGreen(0.35, 0.8, 0.5, 0.9);
 }  // namespace
 
 std::vector<double> ComputeRollingAverageScores(std::span<const StatsDbRow> all_stats,

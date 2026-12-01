@@ -21,11 +21,11 @@ class WaypointScenario : public BaseScenario {
       initial_position_ = wall_target_placer_->GetNextPosition();
 
       float target_radius = GetNextTargetProfile().target_radius();
-      glm::vec3 look_at_pos = WallPositionToWorldPosition(
-          glm::vec2(initial_position_.x, initial_position_.y),
-          target_radius,
-          params.def.room(),
-          initial_position_.z);
+      glm::vec3 look_at_pos =
+          WallPositionToWorldPosition(glm::vec2(initial_position_.x, initial_position_.y),
+                                      target_radius,
+                                      params.def.room(),
+                                      initial_position_.z);
       camera_.SetPitchYawLookingAtPoint(look_at_pos);
     }
   }

@@ -28,8 +28,8 @@ TEST(GeometryTest, IntersectRayCylinder_BasicHitAndMiss) {
   float height = 0.0f;
 
   // Head-on hit at midpoint.
-  ASSERT_TRUE(
-      IntersectRayCylinder(mid, up, radius, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), &dist, &height));
+  ASSERT_TRUE(IntersectRayCylinder(
+      mid, up, radius, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), &dist, &height));
   EXPECT_NEAR(dist, 8.0f, 1e-4f);
   EXPECT_NEAR(height, 0.0f, 1e-4f);
 
@@ -47,7 +47,8 @@ TEST(GeometryTest, IntersectRayCylinder_BasicHitAndMiss) {
   EXPECT_FALSE(IntersectRayCylinder(
       mid, up, radius, glm::vec3(0.0f), glm::vec3(0.0f, -1.0f, 0.0f), &dist, &height));
 
-  // Angled ray hitting above midpoint: direction (0, 0.8, 0.6), hits front surface at y = 8 -> t = 10, z = 6.
+  // Angled ray hitting above midpoint: direction (0, 0.8, 0.6), hits front surface at y = 8 -> t =
+  // 10, z = 6.
   glm::vec3 angled_dir = glm::normalize(glm::vec3(0.0f, 4.0f, 3.0f));
   ASSERT_TRUE(IntersectRayCylinder(mid, up, radius, glm::vec3(0.0f), angled_dir, &dist, &height));
   EXPECT_NEAR(dist, 10.0f, 1e-4f);
@@ -209,7 +210,8 @@ TEST(GeometryTest, IntersectRayPill_TiltedAndDegenerateUp) {
   EXPECT_FALSE(IntersectRayPill(
       horiz_pill, glm::vec3(0.0f, 0.0f, 1.01f), glm::vec3(0.0f, 1.0f, 0.0f), &dist));
 
-  // Ray passing through cap into cylinder returns the nearer cap hit, not the farther cylinder exit.
+  // Ray passing through cap into cylinder returns the nearer cap hit, not the farther cylinder
+  // exit.
   ASSERT_TRUE(IntersectRayPill(
       horiz_pill, glm::vec3(-10.0f, 10.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), &dist));
   EXPECT_NEAR(dist, 7.0f, 1e-4f);
@@ -220,8 +222,8 @@ TEST(GeometryTest, IntersectRayPill_TiltedAndDegenerateUp) {
   degenerate_pill.up = glm::vec3(0.0f);
   degenerate_pill.radius = 1.0f;
   degenerate_pill.height = 6.0f;
-  ASSERT_TRUE(IntersectRayPill(
-      degenerate_pill, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), &dist));
+  ASSERT_TRUE(
+      IntersectRayPill(degenerate_pill, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), &dist));
   EXPECT_NEAR(dist, 9.0f, 1e-4f);
 }
 
@@ -252,8 +254,7 @@ TEST(GeometryTest, IntersectRayPillElevatedAndOverhead) {
   overhead_pill.up = glm::vec3(0.0f, 0.0f, 1.0f);
   overhead_pill.radius = 1.0f;
   overhead_pill.height = 4.0f;
-  EXPECT_TRUE(
-      IntersectRayPill(overhead_pill, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), &dist));
+  EXPECT_TRUE(IntersectRayPill(overhead_pill, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), &dist));
   EXPECT_NEAR(dist, 8.0f, 1e-4f);
 
   // Pill directly below should hit the top cap without NaN.
@@ -264,8 +265,7 @@ TEST(GeometryTest, IntersectRayPillElevatedAndOverhead) {
 
   // Spherical pill (diameter >= height) directly overhead should hit.
   overhead_pill.height = 1.5f;
-  EXPECT_TRUE(
-      IntersectRayPill(overhead_pill, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), &dist));
+  EXPECT_TRUE(IntersectRayPill(overhead_pill, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), &dist));
   EXPECT_NEAR(dist, 9.0f, 1e-4f);
 
   // Ray starting inside the pill hits the exit surface.

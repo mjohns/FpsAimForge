@@ -38,9 +38,22 @@ void WriteBytes(const std::filesystem::path& path, const std::vector<uint8_t>& b
 // Builds a PNG signature + IHDR chunk header with the specified dimensions.
 std::vector<uint8_t> MakePngHeaderWithDimensions(uint32_t width, uint32_t height) {
   std::vector<uint8_t> data = {
-      0x89, 'P',  'N',  'G',  '\r', '\n', 0x1A, '\n',  // PNG signature
-      0x00, 0x00, 0x00, 0x0D,                          // IHDR length = 13
-      'I',  'H',  'D',  'R',                           // chunk type
+      0x89,
+      'P',
+      'N',
+      'G',
+      '\r',
+      '\n',
+      0x1A,
+      '\n',  // PNG signature
+      0x00,
+      0x00,
+      0x00,
+      0x0D,  // IHDR length = 13
+      'I',
+      'H',
+      'D',
+      'R',  // chunk type
       static_cast<uint8_t>((width >> 24) & 0xFF),
       static_cast<uint8_t>((width >> 16) & 0xFF),
       static_cast<uint8_t>((width >> 8) & 0xFF),
@@ -49,8 +62,15 @@ std::vector<uint8_t> MakePngHeaderWithDimensions(uint32_t width, uint32_t height
       static_cast<uint8_t>((height >> 16) & 0xFF),
       static_cast<uint8_t>((height >> 8) & 0xFF),
       static_cast<uint8_t>(height & 0xFF),
-      8, 6, 0, 0, 0,  // 8-bit RGBA
-      0, 0, 0, 0,     // dummy CRC
+      8,
+      6,
+      0,
+      0,
+      0,  // 8-bit RGBA
+      0,
+      0,
+      0,
+      0,  // dummy CRC
   };
   return data;
 }

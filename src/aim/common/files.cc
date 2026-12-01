@@ -180,9 +180,8 @@ bool WriteJsonMessageToFile(const std::filesystem::path& path,
   opts.unquote_int64_if_possible = true;
   auto status = google::protobuf::util::MessageToJsonString(message, &json_string, opts);
   if (!status.ok()) {
-    Logger::get()->error("Unable to serialize message to json for {}: {}",
-                         path.string(),
-                         status.message());
+    Logger::get()->error(
+        "Unable to serialize message to json for {}: {}", path.string(), status.message());
     return false;
   }
   return WriteStringToFile(path, json_string);
