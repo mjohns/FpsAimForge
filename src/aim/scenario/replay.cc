@@ -1,7 +1,12 @@
 #include "replay.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 
+#include "aim/common/log.h"
 #include "aim/core/target.h"
 
 namespace aim {
@@ -14,21 +19,48 @@ ReplayRecorder::ReplayRecorder(const std::string& scenario_name,
                                i32 num_targets,
                                bool requires_per_frame_target_data,
                                bool record_camera_position)
-    : num_targets_(num_targets) {
+    : num_targets_(0) {
   replay_ = std::make_shared<Replay>();
   replay_->scenario_name = scenario_name;
   replay_->room = room;
   replay_->replay_fps = replay_fps;
-  replay_->num_targets = num_targets;
   replay_->shot_type = shot_type;
 
-  i32 max_replay_frame_number = replay_fps * duration_seconds;
-  i32 total_target_data_count = max_replay_frame_number * num_targets;
+  if (replay_fps == 0 || duration_seconds <= 0 || num_targets <= 0 ||
+      num_targets > std::numeric_limits<u16>::max()) {
+    Logger::get()->warn(
+        "Invalid replay recorder parameters for {}: fps={}, duration={}s, num_targets={}",
+        scenario_name,
+        replay_fps,
+        duration_seconds,
+        num_targets);
+    return;
+  }
+
+  num_targets_ = num_targets;
+  replay_->num_targets = static_cast<u16>(num_targets);
+
+  const uint64_t requested_frames =
+      static_cast<uint64_t>(replay_fps) * static_cast<uint64_t>(duration_seconds);
+  const size_t max_replay_frame_number =
+      static_cast<size_t>(std::min<uint64_t>(requested_frames, kMaxReplayFrames));
 
   if (requires_per_frame_target_data) {
-    ReplayTargetData invalid_target_data;
-    invalid_target_data.radius = -1;
-    replay_->target_data.resize(total_target_data_count, invalid_target_data);
+    const uint64_t num_targets_u64 = static_cast<uint64_t>(num_targets);
+    if (max_replay_frame_number <= kMaxReplayTargetDataEntries / num_targets_u64) {
+      const size_t total_target_data_count =
+          max_replay_frame_number * static_cast<size_t>(num_targets_u64);
+      ReplayTargetData invalid_target_data;
+      invalid_target_data.radius = -1;
+      replay_->target_data.resize(total_target_data_count, invalid_target_data);
+    } else {
+      Logger::get()->warn(
+          "Skipping per-frame replay target data for {}: {} frames x {} targets exceeds cap {}",
+          scenario_name,
+          max_replay_frame_number,
+          num_targets,
+          kMaxReplayTargetDataEntries);
+    }
   }
 
   PitchYaw invalid_pitch_yaw;
@@ -141,11 +173,12 @@ ReplayEvent& ReplayRecorder::AddEvent(i64 now_micros, ReplayEventType type) {
 }
 
 void ReplayRecorder::SetPitchYaw(i64 frame_number, float pitch, float yaw) {
-  if (frame_number < replay_->pitch_yaws.size()) {
-    PitchYaw& val = replay_->pitch_yaws[frame_number];
-    val.pitch = pitch;
-    val.yaw = yaw;
+  if (frame_number < 0 || static_cast<size_t>(frame_number) >= replay_->pitch_yaws.size()) {
+    return;
   }
+  PitchYaw& val = replay_->pitch_yaws[static_cast<size_t>(frame_number)];
+  val.pitch = pitch;
+  val.yaw = yaw;
 }
 
 void ReplayRecorder::SetCameraPosition(i64 frame_number, const glm::vec3& position) {
@@ -160,15 +193,21 @@ void ReplayRecorder::SetCameraPosition(i64 frame_number, const glm::vec3& positi
 }
 
 void ReplayRecorder::SnapshotTargets(i64 frame_number, const std::vector<Target>& targets) {
-  int start_index = frame_number * num_targets_;
-  int end_index = start_index + num_targets_;
-
-  bool is_valid_max_index = end_index <= replay_->target_data.size();
-  if (!is_valid_max_index) {
+  if (frame_number < 0 || num_targets_ <= 0) {
+    return;
+  }
+  const uint64_t frame_u64 = static_cast<uint64_t>(frame_number);
+  const uint64_t num_targets_u64 = static_cast<uint64_t>(num_targets_);
+  if (frame_u64 > std::numeric_limits<size_t>::max() / num_targets_u64) {
+    return;
+  }
+  const size_t start_index = static_cast<size_t>(frame_u64 * num_targets_u64);
+  if (start_index > replay_->target_data.size() ||
+      static_cast<size_t>(num_targets_u64) > replay_->target_data.size() - start_index) {
     return;
   }
 
-  assert(targets.size() <= num_targets_ && "Too many targets");
+  assert(targets.size() <= static_cast<size_t>(num_targets_) && "Too many targets");
   for (const Target& target : targets) {
     if (target.hidden) {
       continue;
@@ -181,7 +220,7 @@ void ReplayRecorder::SnapshotTargets(i64 frame_number, const std::vector<Target>
         ReplayTargetData& data = replay_->target_data[start_index + data_channel];
         data.position = target.position;
         data.radius = target.radius;
-        data.health = std::round(target.GetHealthPercent() * 255);
+        data.health = static_cast<u8>(std::round(target.GetHealthPercent() * 255));
       }
     }
   }
@@ -199,6 +238,9 @@ float Replay::GetApproximateSizeMb() const {
 }
 
 float Replay::GetDurationSeconds() const {
+  if (replay_fps == 0) {
+    return 0.0f;
+  }
   return pitch_yaws.size() / static_cast<float>(replay_fps);
 }
 

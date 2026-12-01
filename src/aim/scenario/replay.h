@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -11,6 +12,8 @@
 namespace aim {
 
 inline constexpr const int kRecordScoresPerSecond = 10;
+inline constexpr size_t kMaxReplayFrames = 60000;
+inline constexpr size_t kMaxReplayTargetDataEntries = 2000000;
 
 struct Target;
 
@@ -31,11 +34,11 @@ struct PlaySoundEvent {
 };
 
 struct ReplayTargetMetadata {
-  u32 add_time_micros;
-  u16 target_id;
-  u16 data_channel;
+  u32 add_time_micros = 0;
+  u16 target_id = 0;
+  u16 data_channel = 0;
   ReplayTargetData initial_data;
-  float pill_height;
+  float pill_height = 0;
   bool is_ghost = false;
   bool has_health = false;
 };
@@ -47,7 +50,7 @@ union ReplayEventData {
 };
 
 struct ReplayEvent {
-  ReplayEventType type;
+  ReplayEventType type = ReplayEventType::REMOVE_TARGET;
   ReplayEventData data{};
   u32 time_micros = 0;
 };
@@ -55,8 +58,8 @@ struct ReplayEvent {
 struct Replay {
   Room room;
   ShotType::TypeCase shot_type = ShotType::TYPE_NOT_SET;
-  u16 replay_fps;
-  u16 num_targets;
+  u16 replay_fps = 0;
+  u16 num_targets = 0;
   std::string scenario_name;
   std::vector<ReplayEvent> events;
   std::vector<ReplayTargetData> target_data;

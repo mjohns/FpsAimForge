@@ -1,6 +1,8 @@
 #include "replay_viewer.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 #include "absl/cleanup/cleanup.h"
@@ -176,6 +178,9 @@ class ReplayView {
   }
 
   i64 GetCurrentFrameNumber() {
+    if (micros_per_frame_ <= 0) {
+      return 0;
+    }
     return current_time_micros_ / micros_per_frame_;
   }
 
@@ -206,12 +211,14 @@ class ReplayView {
     const Replay& replay = *replay_;
     const std::vector<ReplayEvent>& events = replay.events;
 
-    if (replay_->replay_fps <= 0) {
-      assert(false && "Replay FPS not set");
+    if (replay_->replay_fps <= 0 || micros_per_frame_ <= 0 || replay.pitch_yaws.empty()) {
       is_done_ = true;
       return;
     }
 
+    if (now_micros < 0) {
+      now_micros = 0;
+    }
     current_time_micros_ = now_micros;
     i64 replay_frame_number = now_micros / micros_per_frame_;
 
@@ -270,8 +277,10 @@ class ReplayView {
       processed_events_up_to_index_ = i + 1;
     }
 
-    for (int i = processed_pitch_yaws_up_to_index_;
-         i <= std::min<int>(replay_frame_number, replay.pitch_yaws.size() - 1);
+    const size_t max_frame_index =
+        std::min<size_t>(static_cast<size_t>(replay_frame_number), replay.pitch_yaws.size() - 1);
+    for (size_t i = static_cast<size_t>(std::max(0, processed_pitch_yaws_up_to_index_));
+         i <= max_frame_index;
          ++i) {
       const PitchYaw& pitch_yaw = replay.pitch_yaws[i];
       if (pitch_yaw.pitch < (GetMaxPitch() + 0.1f)) {
@@ -280,31 +289,33 @@ class ReplayView {
       if (IsValidIndex(replay.camera_positions, i)) {
         camera.UpdatePosition(replay.camera_positions[i]);
       }
-      processed_pitch_yaws_up_to_index_ = i;
+      processed_pitch_yaws_up_to_index_ = static_cast<int>(i);
     }
 
-    if (replay_frame_number >= replay.pitch_yaws.size()) {
+    if (static_cast<size_t>(replay_frame_number) >= replay.pitch_yaws.size()) {
       is_done_ = true;
       return;
     }
 
-    {
-      i64 start_index = replay_frame_number * replay.num_targets;
-      int end_index = start_index + replay.num_targets;
-      for (auto& entry : target_data_channel_map_) {
-        u16 data_channel = entry.second;
-        u16 target_id = entry.first;
+    if (replay.num_targets > 0) {
+      const uint64_t frame_u64 = static_cast<uint64_t>(replay_frame_number);
+      const uint64_t num_targets_u64 = static_cast<uint64_t>(replay.num_targets);
+      if (frame_u64 <= std::numeric_limits<size_t>::max() / num_targets_u64) {
+        const size_t start_index = static_cast<size_t>(frame_u64 * num_targets_u64);
+        for (auto& entry : target_data_channel_map_) {
+          u16 data_channel = entry.second;
+          u16 target_id = entry.first;
 
-        i64 added_on_frame = target_added_on_frame_[target_id];
+          i64 added_on_frame = target_added_on_frame_[target_id];
 
-        // Don't start updating until next frame after adding.
-        bool old_enough_target = replay_frame_number > added_on_frame;
-        Target* target = target_manager.GetMutableTarget(target_id);
+          // Don't start updating until next frame after adding.
+          bool old_enough_target = replay_frame_number > added_on_frame;
+          Target* target = target_manager.GetMutableTarget(target_id);
 
-        if (old_enough_target && target != nullptr) {
-          i64 i = start_index + data_channel;
-          if (IsValidIndex(replay.target_data, i)) {
-            const ReplayTargetData& data = replay.target_data[i];
+          if (old_enough_target && target != nullptr &&
+              start_index <= replay.target_data.size() &&
+              data_channel < replay.target_data.size() - start_index) {
+            const ReplayTargetData& data = replay.target_data[start_index + data_channel];
             if (data.radius > 0) {
               target->position = data.position;
               target->radius = data.radius;

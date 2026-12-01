@@ -1,5 +1,8 @@
 #include "aim/common/collections.h"
 
+#include <cstdint>
+#include <limits>
+
 #include "aim/proto/guide.pb.h"
 #include "aim/proto/scenario.pb.h"
 #include "gmock/gmock.h"
@@ -107,4 +110,25 @@ TEST(CollectionsTest, ClampIndexAndListUpdaterGuards) {
   oob.remove = -1;
   oob.copy = 1000;
   oob.Update(info.mutable_explicit_order());
+}
+
+TEST(CollectionsTest, IsValidIndexHandles64BitIndicesWithoutTruncation) {
+  std::vector<int> values = {10, 20, 30};
+
+  EXPECT_TRUE(IsValidIndex(values, 0));
+  EXPECT_TRUE(IsValidIndex(values, 2));
+  EXPECT_FALSE(IsValidIndex(values, -1));
+  EXPECT_FALSE(IsValidIndex(values, 3));
+
+  // 64-bit indices whose lower 32 bits match valid indices (0, 1, 2) must be rejected.
+  const int64_t wrapped_zero = int64_t{1} << 32;
+  const int64_t wrapped_one = (int64_t{1} << 32) + 1;
+  EXPECT_FALSE(IsValidIndex(values, wrapped_zero));
+  EXPECT_FALSE(IsValidIndex(values, wrapped_one));
+  EXPECT_FALSE(IsValidIndex(values, std::numeric_limits<int64_t>::max()));
+  EXPECT_FALSE(IsValidIndex(values, std::numeric_limits<int64_t>::min()));
+
+  EXPECT_TRUE(IsValidIndex(values, size_t{0}));
+  EXPECT_FALSE(IsValidIndex(values, size_t{3}));
+  EXPECT_FALSE(IsValidIndex(values, std::numeric_limits<size_t>::max()));
 }

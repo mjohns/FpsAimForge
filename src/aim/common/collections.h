@@ -1,17 +1,24 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <functional>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "google/protobuf/message.h"
 
 namespace aim {
 
-template <typename T>
-bool IsValidIndex(const T& list, int i) {
-  return i >= 0 && i < list.size();
+template <typename T, std::integral IndexT>
+bool IsValidIndex(const T& list, IndexT i) {
+  if constexpr (std::is_signed_v<IndexT>) {
+    if (i < 0) {
+      return false;
+    }
+  }
+  return static_cast<size_t>(i) < static_cast<size_t>(list.size());
 }
 
 template <typename T>

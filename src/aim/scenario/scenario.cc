@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <format>
+#include <limits>
 #include <memory>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
@@ -81,7 +82,9 @@ bool ShouldRecordReplay(ScenarioDef& def,
   if (settings.disable_replays()) {
     return false;
   }
-  if (def.duration_seconds() > 80 || def.target_def().num_targets() <= 0) {
+  if (def.duration_seconds() <= 0 || def.duration_seconds() > 80 ||
+      def.target_def().num_targets() <= 0 ||
+      def.target_def().num_targets() > std::numeric_limits<u16>::max()) {
     return false;
   }
   if (requires_per_frame_target_data) {
