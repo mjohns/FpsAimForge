@@ -1,9 +1,11 @@
 #include "bundle_manager.h"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/strings/strip.h"
 #include "aim/common/collections.h"
 #include "aim/common/files.h"
@@ -626,6 +628,29 @@ bool IsValidBundlePackName(const std::string& pack_name) {
   return IsSafeFileName(pack_name);
 }
 
+namespace {
+
+constexpr size_t kMaxZipEntryPreReserveBytes = 4ULL * 1024ULL * 1024ULL;
+
+struct BoundedZipExtractState {
+  std::string content;
+  size_t max_bytes = 0;
+  bool limit_exceeded = false;
+};
+
+size_t BoundedZipWriteCallback(void* opaque, mz_uint64 /*file_ofs*/, const void* buf, size_t n) {
+  auto* state = static_cast<BoundedZipExtractState*>(opaque);
+  if (state->content.size() > state->max_bytes || n > state->max_bytes - state->content.size()) {
+    state->limit_exceeded = true;
+    state->content.clear();
+    return 0;
+  }
+  state->content.append(static_cast<const char*>(buf), n);
+  return n;
+}
+
+}  // namespace
+
 std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_content) {
   mz_zip_archive zip_archive;
   memset(&zip_archive, 0, sizeof(zip_archive));
@@ -634,10 +659,18 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
     Logger::get()->warn("Failed to initialize zip reader from memory buffer.");
     return {};
   }
+  auto zip_cleanup = absl::MakeCleanup([&]() { mz_zip_reader_end(&zip_archive); });
 
   mz_uint num_files = mz_zip_reader_get_num_files(&zip_archive);
+  if (num_files > kMaxBundlePackZipEntries) {
+    Logger::get()->warn("Refusing bundle pack zip with {} entries (max {})",
+                        num_files,
+                        kMaxBundlePackZipEntries);
+    return {};
+  }
 
   std::unordered_set<std::string> added_bundles;
+  size_t total_decompressed_bytes = 0;
 
   std::shared_ptr<BundlePack> pack = std::make_shared<BundlePack>();
   for (mz_uint i = 0; i < num_files; ++i) {
@@ -670,28 +703,47 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
       continue;
     }
 
-    size_t uncompressed_size = 0;
-    void* buffer = mz_zip_reader_extract_to_heap(&zip_archive, i, &uncompressed_size, 0);
+    const size_t remaining_budget = kMaxBundlePackZipTotalBytes - total_decompressed_bytes;
+    const size_t entry_max_bytes = std::min(kMaxBundlePackZipEntryBytes, remaining_budget);
+    if (file_stat.m_uncomp_size > entry_max_bytes) {
+      Logger::get()->warn(
+          "Refusing bundle pack zip entry \"{}\" with uncompressed size {} exceeding limit {}",
+          bundle_name,
+          static_cast<uint64_t>(file_stat.m_uncomp_size),
+          entry_max_bytes);
+      return {};
+    }
 
-    if (!buffer) {
+    BoundedZipExtractState extract_state;
+    extract_state.max_bytes = entry_max_bytes;
+    extract_state.content.reserve(
+        std::min<size_t>(static_cast<size_t>(file_stat.m_uncomp_size), kMaxZipEntryPreReserveBytes));
+
+    mz_bool ok = mz_zip_reader_extract_to_callback(
+        &zip_archive, i, BoundedZipWriteCallback, &extract_state, 0);
+    if (extract_state.limit_exceeded) {
+      Logger::get()->warn(
+          "Aborting bundle pack zip extraction: entry \"{}\" exceeded decompressed size limit {}",
+          bundle_name,
+          entry_max_bytes);
+      return {};
+    }
+    if (!ok) {
       // Failed to extract the file.
       added_bundles.erase(bundle_name);
       continue;
     }
 
-    std::string content((const char*)buffer, uncompressed_size);
-    mz_free(buffer);
+    total_decompressed_bytes += extract_state.content.size();
 
     auto* item = pack->add_items();
     item->set_name(bundle_name);
-    if (!JsonToMessage(content, item->mutable_file())) {
+    if (!JsonToMessage(extract_state.content, item->mutable_file())) {
       added_bundles.erase(bundle_name);
       pack->mutable_items()->RemoveLast();
       continue;
     }
   }
-
-  mz_zip_reader_end(&zip_archive);
 
   return pack;
 }

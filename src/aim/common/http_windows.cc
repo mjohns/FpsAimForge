@@ -1,12 +1,16 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/strings/numbers.h"
 #include "aim/common/http.h"
 #include "aim/common/log.h"
 
@@ -15,13 +19,26 @@
 namespace aim {
 namespace {
 
+constexpr size_t kReadChunkBytes = 64 * 1024;
+constexpr int kResolveTimeoutMs = static_cast<int>(kHttpConnectTimeoutSeconds * 1000);
+constexpr int kConnectTimeoutMs = static_cast<int>(kHttpConnectTimeoutSeconds * 1000);
+constexpr int kSendTimeoutMs = 30 * 1000;
+constexpr int kReceiveTimeoutMs = static_cast<int>(kHttpRequestTimeoutSeconds * 1000);
+
 // Helper to convert UTF-8 std::string to UTF-16 std::wstring for WinHTTP APIs.
 std::wstring Utf8ToWstring(const std::string& str) {
   if (str.empty()) return std::wstring();
-  int size_needed =
-      MultiByteToWideChar(CP_UTF8, 0, str.c_str(), static_cast<int>(str.size()), nullptr, 0);
+  int size_needed = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, str.c_str(), static_cast<int>(str.size()), nullptr, 0);
+  if (size_needed <= 0) return std::wstring();
   std::wstring wstr(size_needed, 0);
-  MultiByteToWideChar(CP_UTF8, 0, str.c_str(), static_cast<int>(str.size()), &wstr[0], size_needed);
+  int written = MultiByteToWideChar(CP_UTF8,
+                                    MB_ERR_INVALID_CHARS,
+                                    str.c_str(),
+                                    static_cast<int>(str.size()),
+                                    &wstr[0],
+                                    size_needed);
+  if (written <= 0) return std::wstring();
   return wstr;
 }
 
@@ -30,16 +47,44 @@ std::string WstringToUtf8(const std::wstring& wstr) {
   if (wstr.empty()) return std::string();
   int size_needed = WideCharToMultiByte(
       CP_UTF8, 0, wstr.c_str(), static_cast<int>(wstr.size()), nullptr, 0, nullptr, nullptr);
+  if (size_needed <= 0) return std::string();
   std::string str(size_needed, 0);
-  WideCharToMultiByte(CP_UTF8,
-                      0,
-                      wstr.c_str(),
-                      static_cast<int>(wstr.size()),
-                      &str[0],
-                      size_needed,
-                      nullptr,
-                      nullptr);
+  int written = WideCharToMultiByte(CP_UTF8,
+                                    0,
+                                    wstr.c_str(),
+                                    static_cast<int>(wstr.size()),
+                                    &str[0],
+                                    size_needed,
+                                    nullptr,
+                                    nullptr);
+  if (written <= 0) return std::string();
   return str;
+}
+
+std::optional<std::string> QueryHeaderString(HINTERNET hRequest, DWORD query_flags) {
+  DWORD size_bytes = 0;
+  if (!WinHttpQueryHeaders(hRequest,
+                           query_flags,
+                           WINHTTP_HEADER_NAME_BY_INDEX,
+                           WINHTTP_NO_OUTPUT_BUFFER,
+                           &size_bytes,
+                           WINHTTP_NO_HEADER_INDEX) &&
+      GetLastError() == ERROR_INSUFFICIENT_BUFFER && size_bytes > 0) {
+    std::wstring wstr(size_bytes / sizeof(wchar_t), L'\0');
+    if (WinHttpQueryHeaders(hRequest,
+                            query_flags,
+                            WINHTTP_HEADER_NAME_BY_INDEX,
+                            wstr.data(),
+                            &size_bytes,
+                            WINHTTP_NO_HEADER_INDEX)) {
+      wstr.resize(size_bytes / sizeof(wchar_t));
+      while (!wstr.empty() && wstr.back() == L'\0') {
+        wstr.pop_back();
+      }
+      return WstringToUtf8(wstr);
+    }
+  }
+  return std::nullopt;
 }
 
 // Global WinHTTP session handle shared across threads.
@@ -50,20 +95,48 @@ HINTERNET g_winhttp_session = nullptr;
 bool DownloadFile(const std::string& url,
                   const std::vector<HttpHeader>& headers,
                   FileDownload* download) {
-  URL_COMPONENTS url_comp = {0};
-  url_comp.dwStructSize = sizeof(url_comp);
+  if (download == nullptr) {
+    return false;
+  }
+  *download = FileDownload{};
 
-  wchar_t hostName[256] = {0};
-  wchar_t urlPath[1024] = {0};
-
-  url_comp.lpszHostName = hostName;
-  url_comp.dwHostNameLength = sizeof(hostName) / sizeof(wchar_t);
-  url_comp.lpszUrlPath = urlPath;
-  url_comp.dwUrlPathLength = sizeof(urlPath) / sizeof(wchar_t);
+  if (!IsValidDownloadUrl(url)) {
+    Logger::get()->warn("Refusing to download from invalid URL");
+    return false;
+  }
 
   std::wstring wurl = Utf8ToWstring(url);
+  if (wurl.empty()) {
+    return false;
+  }
+
+  URL_COMPONENTS url_comp = {};
+  url_comp.dwStructSize = sizeof(url_comp);
+  url_comp.lpszHostName = nullptr;
+  url_comp.dwHostNameLength = static_cast<DWORD>(-1);
+  url_comp.lpszUrlPath = nullptr;
+  url_comp.dwUrlPathLength = static_cast<DWORD>(-1);
+  url_comp.lpszExtraInfo = nullptr;
+  url_comp.dwExtraInfoLength = static_cast<DWORD>(-1);
+
   if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.length()), 0, &url_comp)) {
     return false;
+  }
+  if (url_comp.nScheme != INTERNET_SCHEME_HTTPS && url_comp.nScheme != INTERNET_SCHEME_HTTP) {
+    Logger::get()->warn("Refusing to download from unsupported URL scheme");
+    return false;
+  }
+  if (url_comp.lpszHostName == nullptr || url_comp.dwHostNameLength == 0) {
+    return false;
+  }
+
+  std::wstring host_name(url_comp.lpszHostName, url_comp.dwHostNameLength);
+  std::wstring url_path;
+  if (url_comp.lpszUrlPath != nullptr && url_comp.dwUrlPathLength > 0) {
+    url_path.assign(url_comp.lpszUrlPath, url_comp.dwUrlPathLength);
+  }
+  if (url_comp.lpszExtraInfo != nullptr && url_comp.dwExtraInfoLength > 0) {
+    url_path.append(url_comp.lpszExtraInfo, url_comp.dwExtraInfoLength);
   }
 
   HINTERNET hSession = WinHttpOpen(L"WinHTTP-Downloader/1.0",
@@ -76,7 +149,10 @@ bool DownloadFile(const std::string& url,
   }
   auto session_cleanup = absl::MakeCleanup([=]() { WinHttpCloseHandle(hSession); });
 
-  HINTERNET hConnect = WinHttpConnect(hSession, url_comp.lpszHostName, url_comp.nPort, 0);
+  WinHttpSetTimeouts(
+      hSession, kResolveTimeoutMs, kConnectTimeoutMs, kSendTimeoutMs, kReceiveTimeoutMs);
+
+  HINTERNET hConnect = WinHttpConnect(hSession, host_name.c_str(), url_comp.nPort, 0);
   if (!hConnect) {
     return false;
   }
@@ -85,7 +161,7 @@ bool DownloadFile(const std::string& url,
   DWORD requestFlags = (url_comp.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
   HINTERNET hRequest = WinHttpOpenRequest(hConnect,
                                           L"GET",
-                                          url_comp.lpszUrlPath,
+                                          url_path.empty() ? L"/" : url_path.c_str(),
                                           NULL,
                                           WINHTTP_NO_REFERER,
                                           WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -96,12 +172,20 @@ bool DownloadFile(const std::string& url,
   }
   auto request_cleanup = absl::MakeCleanup([=]() { WinHttpCloseHandle(hRequest); });
 
-  bool success = false;
+  DWORD max_redirects = static_cast<DWORD>(kHttpMaxRedirects);
+  WinHttpSetOption(
+      hRequest, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &max_redirects, sizeof(max_redirects));
+  if (url_comp.nScheme == INTERNET_SCHEME_HTTPS) {
+    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    WinHttpSetOption(
+        hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
+  }
 
   // Add headers individually or in bulk to the request handle
   for (const auto& header : headers) {
     std::wstring wheader = Utf8ToWstring(header.GetHeader());
-    if (!WinHttpAddRequestHeaders(hRequest,
+    if (wheader.empty() ||
+        !WinHttpAddRequestHeaders(hRequest,
                                   wheader.c_str(),
                                   static_cast<DWORD>(wheader.length()),
                                   WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) {
@@ -142,48 +226,31 @@ bool DownloadFile(const std::string& url,
   }
 
   // Query ETag header if available
-  DWORD etagSize = 0;
-  if (!WinHttpQueryHeaders(hRequest,
-                           WINHTTP_QUERY_ETAG,
-                           WINHTTP_HEADER_NAME_BY_INDEX,
-                           WINHTTP_NO_OUTPUT_BUFFER,
-                           &etagSize,
-                           WINHTTP_NO_HEADER_INDEX) &&
-      GetLastError() == ERROR_INSUFFICIENT_BUFFER && etagSize > 0) {
-    std::wstring etagWstr(etagSize / sizeof(wchar_t), L'\0');
-    if (WinHttpQueryHeaders(hRequest,
-                            WINHTTP_QUERY_ETAG,
-                            WINHTTP_HEADER_NAME_BY_INDEX,
-                            etagWstr.data(),
-                            &etagSize,
-                            WINHTTP_NO_HEADER_INDEX)) {
-      etagWstr.resize(etagSize / sizeof(wchar_t));
-      while (!etagWstr.empty() && etagWstr.back() == L'\0') {
-        etagWstr.pop_back();
+  if (auto etag = QueryHeaderString(hRequest, WINHTTP_QUERY_ETAG)) {
+    download->etag = std::move(*etag);
+  }
+
+  // Validate and cap Content-Length before allocating memory.
+  if (auto content_length_str = QueryHeaderString(hRequest, WINHTTP_QUERY_CONTENT_LENGTH)) {
+    uint64_t content_length = 0;
+    if (absl::SimpleAtoi(*content_length_str, &content_length)) {
+      auto maybe_reserve = ComputeSafeDownloadReserveSize(content_length);
+      if (!maybe_reserve) {
+        Logger::get()->warn(
+            "Refusing download from {} with Content-Length {} exceeding limit {}",
+            url,
+            content_length,
+            kMaxHttpDownloadBytes);
+        return false;
       }
-      download->etag = WstringToUtf8(etagWstr);
+      download->content.reserve(*maybe_reserve);
     }
   }
 
-  // Pre-allocate memory using Content-Length header if available
-  DWORD contentLength = 0;
-  DWORD clSize = sizeof(contentLength);
-  if (WinHttpQueryHeaders(hRequest,
-                          WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
-                          WINHTTP_HEADER_NAME_BY_INDEX,
-                          &contentLength,
-                          &clSize,
-                          WINHTTP_NO_HEADER_INDEX)) {
-    download->content.reserve(contentLength);
-  }
-
-  DWORD bytesAvailable = 0;
-  DWORD bytesRead = 0;
-
+  std::vector<char> chunk_buffer(kReadChunkBytes);
   while (true) {
-    bytesAvailable = 0;
+    DWORD bytesAvailable = 0;
     if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable)) {
-      success = false;
       download->content.clear();
       return false;
     }
@@ -191,19 +258,17 @@ bool DownloadFile(const std::string& url,
       break;
     }
 
-    size_t oldSize = download->content.size();
-    download->content.resize(oldSize + bytesAvailable);
-
-    if (!WinHttpReadData(
-            hRequest, download->content.data() + oldSize, bytesAvailable, &bytesRead)) {
-      success = false;
+    DWORD to_read = static_cast<DWORD>(std::min<size_t>(bytesAvailable, chunk_buffer.size()));
+    DWORD bytesRead = 0;
+    if (!WinHttpReadData(hRequest, chunk_buffer.data(), to_read, &bytesRead)) {
       download->content.clear();
       return false;
     }
 
-    // Shrink buffer if fewer bytes were read than queried
-    if (bytesRead < bytesAvailable) {
-      download->content.resize(oldSize + bytesRead);
+    if (!AppendDownloadChunk(&download->content, chunk_buffer.data(), bytesRead)) {
+      Logger::get()->warn(
+          "Aborting download from {}: response size exceeded limit {}", url, kMaxHttpDownloadBytes);
+      return false;
     }
   }
 

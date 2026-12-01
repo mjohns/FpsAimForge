@@ -1,10 +1,16 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include "aim/proto/bundle.pb.h"
 
 namespace aim {
+
+inline constexpr uint32_t kMaxBundlePackZipEntries = 1024;
+inline constexpr size_t kMaxBundlePackZipEntryBytes = 32ULL * 1024ULL * 1024ULL;
+inline constexpr size_t kMaxBundlePackZipTotalBytes = 128ULL * 1024ULL * 1024ULL;
 
 class PlaylistManager;
 class ScenarioManager;

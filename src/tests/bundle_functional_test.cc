@@ -14,6 +14,7 @@
 #include "aim/core/scenario_manager.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "miniz.h"
 #include "protobuf-matchers/protocol-buffer-matchers.h"
 
 using namespace aim;
@@ -650,4 +651,57 @@ TEST_F(BundleFunctionalTest, RejectsPathTraversalInBundlesAndPacks) {
   bundle_manager_->LoadBundlesFromDisk();
   EXPECT_THAT(bundle_manager_->GetBundleNames(), ElementsAre("GOOD"));
   EXPECT_FALSE(bundle_manager_->GetBundleInfo("../evil").has_value());
+}
+
+TEST_F(BundleFunctionalTest, ConvertZipToBundlePackRejectsZipBombsAndExcessEntries) {
+  auto make_zip = [](const std::vector<std::pair<std::string, std::string>>& entries) {
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    EXPECT_TRUE(mz_zip_writer_init_heap(&zip, 0, 0));
+    for (const auto& [name, data] : entries) {
+      EXPECT_TRUE(
+          mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_BEST_COMPRESSION));
+    }
+    void* buf = nullptr;
+    size_t size = 0;
+    EXPECT_TRUE(mz_zip_writer_finalize_heap_archive(&zip, &buf, &size));
+    std::string zip_bytes(static_cast<const char*>(buf), size);
+    mz_free(buf);
+    mz_zip_writer_end(&zip);
+    return zip_bytes;
+  };
+
+  // 1. Archive with more entries than kMaxBundlePackZipEntries must be rejected.
+  {
+    std::vector<std::pair<std::string, std::string>> entries;
+    entries.reserve(kMaxBundlePackZipEntries + 1);
+    for (uint32_t i = 0; i <= kMaxBundlePackZipEntries; ++i) {
+      entries.emplace_back(std::format("file_{}.txt", i), "x");
+    }
+    std::string too_many_entries_zip = make_zip(entries);
+    EXPECT_EQ(ConvertZipToBundlePack(too_many_entries_zip), nullptr);
+  }
+
+  // 2. Single entry exceeding kMaxBundlePackZipEntryBytes (zip bomb) must be rejected.
+  {
+    std::string huge_zeros(kMaxBundlePackZipEntryBytes + 1024, ' ');
+    std::string zip_bomb = make_zip({{"BOMB.bundle.json", huge_zeros}});
+    // Verify high compression ratio (compressed zip is tiny compared to decompressed size).
+    ASSERT_LT(zip_bomb.size(), 1024u * 1024u);
+    EXPECT_EQ(ConvertZipToBundlePack(zip_bomb), nullptr);
+  }
+
+  // 3. Invalid bundle names (and USER) in a valid zip must be skipped while valid ones load.
+  {
+    std::string valid_json = MessageToJson(MakeBundleFile("p1"));
+    std::string mixed_zip = make_zip({
+        {"repo/USER.bundle.json", valid_json},
+        {"repo/bad-name.bundle.json", valid_json},
+        {"repo\\GOOD.bundle.json", valid_json},
+    });
+    auto pack = ConvertZipToBundlePack(mixed_zip);
+    ASSERT_NE(pack, nullptr);
+    ASSERT_EQ(pack->items_size(), 1);
+    EXPECT_EQ(pack->items(0).name(), "GOOD");
+  }
 }
