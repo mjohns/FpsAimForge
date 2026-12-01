@@ -2,13 +2,12 @@
 
 #include "aim/common/imgui_ext.h"
 #include "aim/common/mat_icons.h"
-#include "aim/common/object_type.h"
 #include "aim/core/scenario_manager.h"
 #include "aim/graphics/textures.h"
 #include "aim/ui/crosshair_editor_screen.h"
 #include "aim/ui/play_time_screen.h"
 #include "aim/ui/reaction_time_screen.h"
-#include "aim/ui/select_variation_dialog.h"
+#include "aim/ui/scenario_context_menu.h"
 #include "aim/ui/settings_screen.h"
 #include "aim/ui/theme_editor_screen.h"
 #include "aim/ui/ui_screen.h"
@@ -22,10 +21,7 @@ class TopBarImpl : public TopBar {
   void DrawEx(bool update_available, Result* result) override {
     ImGui::IdGuard cid("TopBar");
 
-    std::string selected_scenario_name;
-    if (select_variation_dialog_.Draw(&selected_scenario_name)) {
-      app_.scenario_manager().SetCurrentScenario(selected_scenario_name);
-    }
+    scenario_menu_.DrawDialogs();
 
     int large_font_size = app_.font_manager().large_font_size();
     ImGui::BeginChild("Header", ImVec2(0, large_font_size * 1.3));
@@ -90,10 +86,17 @@ class TopBarImpl : public TopBar {
 
       ImGui::SameLine();
       ImGui::Text(current_scenario->name + "  ");
+      {
+        auto normal_font = app_.font_manager().UseDefault();
+        ScenarioContextMenuOptions menu_options;
+        menu_options.show_view_scenario = true;
+        menu_options.show_remove_from_recents = false;
+        scenario_menu_.DrawForLastItem("TopBarScenarioMenu", current_scenario->name, menu_options);
+      }
 
       ImGui::SameLine();
       if (ImGui::IconButton(icons::kTune)) {
-        select_variation_dialog_.NotifyOpen(current_scenario->name);
+        scenario_menu_.OpenSelectVariationDialog(current_scenario->name);
       }
       {
         auto normal_font = app_.font_manager().UseDefault();
@@ -187,8 +190,7 @@ class TopBarImpl : public TopBar {
 
  private:
   Application& app_ = GetUiApp();
-  SelectVariationDialog select_variation_dialog_{"TopBarSelectScenarioVariation",
-                                                 ObjectType::SCENARIO};
+  ScenarioContextMenu scenario_menu_{"TopBarScenarioContextMenu"};
 };
 
 }  // namespace

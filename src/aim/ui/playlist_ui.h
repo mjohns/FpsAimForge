@@ -8,7 +8,14 @@
 
 namespace aim {
 
-void PlaylistRunComponent(const std::string& id, std::shared_ptr<PlaylistRun> playlist_run);
+class PlaylistRunComponent {
+ public:
+  virtual ~PlaylistRunComponent() {}
+
+  virtual void Show(const std::string& id, std::shared_ptr<PlaylistRun> playlist_run) = 0;
+};
+
+std::unique_ptr<PlaylistRunComponent> CreatePlaylistRunComponent();
 
 class PlaylistComponent {
  public:

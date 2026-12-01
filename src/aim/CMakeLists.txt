@@ -209,6 +209,8 @@ set(SRCS
     "ui/quick_settings_screen.h"
     "ui/reaction_time_screen.cc"
     "ui/reaction_time_screen.h"
+    "ui/scenario_context_menu.cc"
+    "ui/scenario_context_menu.h"
     "ui/scenario_ui.cc"
     "ui/scenario_ui.h"
     "ui/search_selector.cc"

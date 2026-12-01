@@ -757,7 +757,7 @@ class StatsScreen : public UiScreen {
 
       ImGui::TableNextColumn();
       if (playlist_run_) {
-        PlaylistRunComponent("PlaylistRun", playlist_run_);
+        playlist_run_component_->Show("PlaylistRun", playlist_run_);
       }
 
       ImGui::EndTable();
@@ -949,6 +949,7 @@ class StatsScreen : public UiScreen {
   float score_target_ = 0;
   bool delay_display_;
   std::unique_ptr<TopBar> top_bar_ = CreateTopBar();
+  std::unique_ptr<PlaylistRunComponent> playlist_run_component_ = CreatePlaylistRunComponent();
 };
 
 }  // namespace

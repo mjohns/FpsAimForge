@@ -16,6 +16,7 @@
 #include "aim/ui/editor/scenario_editor_screen.h"
 #include "aim/ui/object_browser.h"
 #include "aim/ui/playlist_editor_screen.h"
+#include "aim/ui/scenario_context_menu.h"
 #include "aim/ui/select_variation_dialog.h"
 #include "aim/ui/ui_app.h"
 #include "imgui.h"
@@ -152,7 +153,7 @@ class PlaylistComponentImpl : public PlaylistComponent {
 
     ImGui::Spacing();
     ImGui::Spacing();
-    PlaylistRunComponent("PlaylistRun", run);
+    playlist_run_component_->Show("PlaylistRun", run);
   }
 
  private:
@@ -161,6 +162,7 @@ class PlaylistComponentImpl : public PlaylistComponent {
 
   ImGui::ConfirmationDialog<Playlist> delete_confirmation_dialog_{"DeleteConfirmationDialog1"};
   CopyPlaylistDialog copy_dialog_{"CopyPlaylistDialog"};
+  std::unique_ptr<PlaylistRunComponent> playlist_run_component_ = CreatePlaylistRunComponent();
 };
 
 class PlaylistListComponentImpl : public PlaylistListComponent {
@@ -210,204 +212,184 @@ class PlaylistListComponentImpl : public PlaylistListComponent {
   std::unique_ptr<ObjectBrowser> browser_ = CreateObjectBrowser(ObjectType::PLAYLIST);
 };
 
+class PlaylistRunComponentImpl : public PlaylistRunComponent {
+ public:
+  void Show(const std::string& id, std::shared_ptr<PlaylistRun> run) override {
+    ImGui::IdGuard cid(id);
+    scenario_menu_.DrawDialogs();
+
+    if (!ImGui::BeginChild("PlaylistRunComponent")) {
+      ImGui::EndChild();
+      return;
+    }
+    i64 now_micros = GetNowEpochMicros();
+    std::string sample_progress_text = "00/00";
+    float progress_width = ImGui::CalcTextSize(sample_progress_text.c_str()).x;
+
+    auto& progress_items = run->progress_list;
+
+    std::vector<float> score_levels;
+    std::vector<float> scores;
+    std::vector<std::string> scores_help;
+    bool has_score_level = false;
+
+    auto load_high_score = [&](const std::string& scenario_name) {
+      auto stats = app_.stats_manager().GetAggregateStats(scenario_name);
+      if (stats.total_runs > 0) {
+        PlaylistRun::ItemHighScore high_score;
+        high_score.high_score = stats.high_score_stats.score;
+        high_score.epoch_seconds = stats.high_score_stats.epoch_seconds;
+        high_score.mm_per_360 = stats.high_score_stats.mm_per_360;
+        high_score.hit_percentage_string = GetHitPercentageString(stats.high_score_stats);
+        return std::optional<PlaylistRun::ItemHighScore>(high_score);
+      }
+      return std::optional<PlaylistRun::ItemHighScore>();
+    };
+
+    LazyCacheOptions cache_opts;
+    cache_opts.num_to_load = 5;
+    run->high_score_cache.LoadSomeItems(cache_opts, load_high_score);
+
+    for (const auto& item : progress_items) {
+      float level = 0;
+      float high_score = 0;
+      std::string help_text;
+      auto maybe_high_score = run->high_score_cache.Get(item.item.scenario());
+      if (maybe_high_score) {
+        high_score = maybe_high_score->high_score;
+        std::string high_score_time = GetHowLongAgoStringFromEpochMicros(
+            maybe_high_score->epoch_seconds * 1000 * 1000, now_micros);
+
+        help_text = std::format("{}\n{}\n{}cm",
+                                high_score_time,
+                                maybe_high_score->hit_percentage_string,
+                                MaybeIntToString(maybe_high_score->mm_per_360 / 10.0f, 1));
+
+        auto scenario_def = app_.scenario_manager().GetEvaluatedScenarioDef(item.item.scenario());
+        if (scenario_def) {
+          float target_score = GetTargetScore(item.item.scenario(), *scenario_def, run);
+          level = GetScenarioScoreLevel(high_score, target_score);
+          if (level > 0) {
+            has_score_level = true;
+          }
+        }
+      }
+      score_levels.push_back(level);
+      scores.push_back(high_score);
+      scores_help.push_back(help_text);
+    }
+
+    float available_width = ImGui::GetContentRegionAvail().x;
+    float max_total_width = ImGui::GetDefaultCharSizeX() * 60;
+
+    ImGuiTableFlags flags =
+        ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersV | ImGuiTableFlags_Borders;
+    if (!ImGui::BeginTable("PlaylistRuns",
+                           has_score_level ? 4 : 3,
+                           flags,
+                           ImVec2(std::min(available_width, max_total_width), 0))) {
+      ImGui::EndChild();
+      return;
+    }
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
+    if (has_score_level) {
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
+    }
+
+    for (int i = 0; i < progress_items.size(); ++i) {
+      ImGui::TableNextRow();
+      ImGui::IdGuard item_id(i);
+      PlaylistItemProgress& progress = run->progress_list[i];
+      PlaylistItem& item = progress_items[i].item;
+      bool is_selected = i == run->current_index;
+
+      ImGui::TableNextColumn();
+      std::string label = item.scenario();
+      if (ImGui::Selectable(label.c_str(), is_selected)) {
+        run->current_index = i;
+        app_.state().scenario_run_option = ScenarioRunOption::START_CURRENT;
+        app_.scenario_manager().SetCurrentScenario(item.scenario());
+        app_.ReturnToHomeScreen();
+      }
+      DrawPlaylistItemContextMenu(item.scenario(), *run);
+      ImGui::HelpTooltip(label, 0.8);
+
+      ImGui::TableNextColumn();
+      if (scores[i] > 0) {
+        ImGui::Text(MaybeIntToString(scores[i], 1));
+        ImGui::HelpTooltip(scores_help[i]);
+      }
+
+      if (has_score_level) {
+        ImGui::TableNextColumn();
+        if (score_levels[i] > 0) {
+          if (score_levels[i] < 5) {
+            ImGui::TextAligned(
+                1.0f,
+                -FLT_MIN,
+                "%s",
+                std::format("{}{}", MaybeIntToString(score_levels[i], 1), icons::kBolt).c_str());
+          } else {
+            ImGui::TextAligned(1.0f, -FLT_MIN, "%s", std::format("5 {}", icons::kVerified).c_str());
+          }
+        }
+      }
+
+      ImGui::TableNextColumn();
+      std::string progress_text = std::format("{}/{}", progress.runs_done, item.num_plays());
+      ImGui::Text(progress_text);
+    }
+
+    ImGui::EndTable();
+    ImGui::EndChild();
+  }
+
+ private:
+  void DrawPlaylistItemContextMenu(const std::string& scenario_name, PlaylistRun& run) {
+    ScenarioContextMenuOptions options;
+    options.show_view_scenario = true;
+    options.show_select_variation = false;
+    options.show_clear_variation = false;
+    options.show_remove_from_recents = false;
+    options.show_delete = false;
+    options.exclude_playlist_name = run.playlist.name;
+    options.draw_extra_items = [&](ScenarioContextMenuSection& section) {
+      NameInfo playlist_name_info = GetNameInfo(run.playlist.name);
+      bool is_playlist_readonly =
+          playlist_name_info.IsUnderlyingItemReadonly() ||
+          app_.bundle_manager().IsBundleReadonly(GetBundleName(run.playlist.name));
+      if (is_playlist_readonly) {
+        return;
+      }
+      if (section.Item(std::format("{} Edit playlist", icons::kEdit))) {
+        PlaylistEditorOptions opts;
+        opts.name = run.playlist.name;
+        app_.PushNextScreen(CreatePlaylistEditorScreen(opts));
+      }
+      if (!run.playlist.def().has_levels()) {
+        if (section.Item(std::format("{} Add new scenario", icons::kAdd))) {
+          ScenarioEditorOptions opts;
+          opts.scenario_name = scenario_name;
+          opts.is_new_copy = true;
+          opts.add_to_playlist = run.playlist.name;
+          opts.force_bundle_name = ResourceName::Parse(opts.add_to_playlist).bundle_name();
+          app_.PushNextScreen(CreateScenarioEditorScreen(opts));
+        }
+      }
+    };
+    scenario_menu_.DrawForLastItem("ScenarioItemMenu", scenario_name, options);
+  }
+
+  Application& app_ = GetUiApp();
+  ScenarioContextMenu scenario_menu_{"PlaylistRunScenarioMenu"};
+};
+
 }  // namespace
 
-void PlaylistRunRightClickMenu(const std::string& scenario_name, PlaylistRun& run) {
-  const char* popup_id = "ScenarioItemMenu";
-  bool is_levels_playlist = run.playlist.def().has_levels();
-  auto& app = GetUiApp();
-  if (ImGui::BeginPopupContextItem(popup_id)) {
-    if (ImGui::Selectable(std::format("{} Edit scenario", icons::kEdit))) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = scenario_name;
-      app.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (ImGui::Selectable(std::format("{} Copy scenario", icons::kContentCopy))) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = scenario_name;
-      opts.is_new_copy = true;
-      app.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (ImGui::Selectable(std::format("{} View scenario", icons::kSearch))) {
-      app.scenario_manager().SetCurrentScenario(scenario_name);
-      app.state().go_to_app_screen = AppScreen::SCENARIOS;
-    }
-    if (ImGui::Selectable(std::format("{} Edit playlist", icons::kEdit))) {
-      PlaylistEditorOptions opts;
-      opts.name = run.playlist.name;
-      app.PushNextScreen(CreatePlaylistEditorScreen(opts));
-    }
-    ImGui::Separator();
-    if (!is_levels_playlist) {
-      if (ImGui::Selectable("Add new scenario")) {
-        ScenarioEditorOptions opts;
-        opts.scenario_name = scenario_name;
-        opts.is_new_copy = true;
-        opts.add_to_playlist = run.playlist.name;
-        opts.force_bundle_name = ResourceName::Parse(opts.add_to_playlist).bundle_name();
-        app.PushNextScreen(CreateScenarioEditorScreen(opts));
-      }
-    }
-    if (ImGui::BeginMenu("Add to playlist")) {
-      std::string selected_playlist;
-      int playlist_count = 0;
-      auto recent_playlists = app.history_manager().GetCachedRecentNames(ObjectType::PLAYLIST);
-      for (int i = 0; i < recent_playlists->size(); ++i) {
-        const std::string& playlist_name = (*recent_playlists)[i];
-        auto maybe_playlist = app.playlist_manager().GetPlaylist(playlist_name);
-        if (!maybe_playlist.has_value() || maybe_playlist->def().has_levels()) {
-          continue;
-        }
-        if (playlist_count >= 6) {
-          break;
-        }
-        ImGui::IdGuard playlist_id(playlist_name, i);
-        playlist_count++;
-        if (run.playlist.name != playlist_name && ImGui::MenuItem(playlist_name.c_str())) {
-          selected_playlist = playlist_name;
-        }
-      }
-      if (selected_playlist.size() > 0) {
-        app.playlist_manager().AddScenarioToPlaylist(selected_playlist, scenario_name);
-        app.bundle_manager().SaveDirtyBundles();
-      }
-      ImGui::EndMenu();
-    }
-    ImGui::EndPopup();
-  }
-  ImGui::OpenPopupOnItemClick(popup_id, ImGuiPopupFlags_MouseButtonRight);
-}
-
-void PlaylistRunComponent(const std::string& id, std::shared_ptr<PlaylistRun> run) {
-  ImGui::IdGuard cid(id);
-  if (!ImGui::BeginChild("PlaylistRunComponent")) {
-    ImGui::EndChild();
-    return;
-  }
-  auto& app = GetUiApp();
-  i64 now_micros = GetNowEpochMicros();
-  std::string sample_progress_text = "00/00";
-  float progress_width = ImGui::CalcTextSize(sample_progress_text.c_str()).x;
-
-  auto& progress_items = run->progress_list;
-
-  std::vector<float> score_levels;
-  std::vector<float> scores;
-  std::vector<std::string> scores_help;
-  bool has_score_level = false;
-
-  auto load_high_score = [&](const std::string& scenario_name) {
-    auto stats = app.stats_manager().GetAggregateStats(scenario_name);
-    float level = 0;
-    if (stats.total_runs > 0) {
-      PlaylistRun::ItemHighScore high_score;
-      high_score.high_score = stats.high_score_stats.score;
-      high_score.epoch_seconds = stats.high_score_stats.epoch_seconds;
-      high_score.mm_per_360 = stats.high_score_stats.mm_per_360;
-      high_score.hit_percentage_string = GetHitPercentageString(stats.high_score_stats);
-      return std::optional<PlaylistRun::ItemHighScore>(high_score);
-    }
-    return std::optional<PlaylistRun::ItemHighScore>();
-  };
-
-  LazyCacheOptions cache_opts;
-  cache_opts.num_to_load = 5;
-  run->high_score_cache.LoadSomeItems(cache_opts, load_high_score);
-
-  for (const auto& item : progress_items) {
-    float level = 0;
-    float high_score = 0;
-    std::string help_text;
-    auto maybe_high_score = run->high_score_cache.Get(item.item.scenario());
-    if (maybe_high_score) {
-      high_score = maybe_high_score->high_score;
-      std::string high_score_time = GetHowLongAgoStringFromEpochMicros(
-          maybe_high_score->epoch_seconds * 1000 * 1000, now_micros);
-
-      help_text = std::format("{}\n{}\n{}cm",
-                              high_score_time,
-                              maybe_high_score->hit_percentage_string,
-                              MaybeIntToString(maybe_high_score->mm_per_360 / 10.0f, 1));
-
-      auto scenario_def = app.scenario_manager().GetEvaluatedScenarioDef(item.item.scenario());
-      if (scenario_def) {
-        float target_score = GetTargetScore(item.item.scenario(), *scenario_def, run);
-        level = GetScenarioScoreLevel(high_score, target_score);
-        if (level > 0) {
-          has_score_level = true;
-        }
-      }
-    }
-    score_levels.push_back(level);
-    scores.push_back(high_score);
-    scores_help.push_back(help_text);
-  }
-
-  float available_width = ImGui::GetContentRegionAvail().x;
-  float max_total_width = ImGui::GetDefaultCharSizeX() * 60;
-
-  ImGuiTableFlags flags =
-      ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersV | ImGuiTableFlags_Borders;
-  if (!ImGui::BeginTable("PlaylistRuns",
-                         has_score_level ? 4 : 3,
-                         flags,
-                         ImVec2(std::min(available_width, max_total_width), 0))) {
-    ImGui::EndChild();
-    return;
-  }
-  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
-  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
-  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
-  if (has_score_level) {
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, progress_width);
-  }
-
-  for (int i = 0; i < progress_items.size(); ++i) {
-    ImGui::TableNextRow();
-    ImGui::IdGuard id(i);
-    PlaylistItemProgress& progress = run->progress_list[i];
-    PlaylistItem& item = progress_items[i].item;
-    bool is_selected = i == run->current_index;
-
-    ImGui::TableNextColumn();
-    std::string label = item.scenario();
-    if (ImGui::Selectable(label.c_str(), is_selected)) {
-      run->current_index = i;
-      app.state().scenario_run_option = ScenarioRunOption::START_CURRENT;
-      app.scenario_manager().SetCurrentScenario(item.scenario());
-      app.ReturnToHomeScreen();
-    }
-    PlaylistRunRightClickMenu(item.scenario(), *run);
-    ImGui::HelpTooltip(label, 0.8);
-
-    ImGui::TableNextColumn();
-    if (scores[i] > 0) {
-      ImGui::Text(MaybeIntToString(scores[i], 1));
-      ImGui::HelpTooltip(scores_help[i]);
-    }
-
-    if (has_score_level) {
-      ImGui::TableNextColumn();
-      if (score_levels[i] > 0) {
-        if (score_levels[i] < 5) {
-          ImGui::TextAligned(
-              1.0f,
-              -FLT_MIN,
-              "%s",
-              std::format("{}{}", MaybeIntToString(score_levels[i], 1), icons::kBolt).c_str());
-        } else {
-          ImGui::TextAligned(1.0f, -FLT_MIN, "%s", std::format("5 {}", icons::kVerified).c_str());
-        }
-      }
-    }
-
-    ImGui::TableNextColumn();
-    std::string progress_text = std::format("{}/{}", progress.runs_done, item.num_plays());
-    ImGui::Text(progress_text);
-  }
-
-  ImGui::EndTable();
-  ImGui::EndChild();
+std::unique_ptr<PlaylistRunComponent> CreatePlaylistRunComponent() {
+  return std::make_unique<PlaylistRunComponentImpl>();
 }
 
 std::unique_ptr<PlaylistComponent> CreatePlaylistComponent() {

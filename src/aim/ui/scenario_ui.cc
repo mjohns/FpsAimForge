@@ -7,211 +7,27 @@
 #include "aim/common/imgui_ext.h"
 #include "aim/common/mat_icons.h"
 #include "aim/common/name_util.h"
-#include "aim/common/resource_name.h"
 #include "aim/common/times.h"
 #include "aim/common/util.h"
 #include "aim/core/application.h"
-#include "aim/core/bundle_manager.h"
 #include "aim/core/guide_manager.h"
-#include "aim/core/history_manager.h"
 #include "aim/core/playlist_manager.h"
 #include "aim/core/scenario_manager.h"
 #include "aim/core/stats_manager.h"
 #include "aim/ui/editor/scenario_editor_common.h"
 #include "aim/ui/editor/scenario_editor_screen.h"
 #include "aim/ui/object_browser.h"
-#include "aim/ui/select_variation_dialog.h"
+#include "aim/ui/scenario_context_menu.h"
 #include "aim/ui/stats/stats_screen.h"
 #include "imgui.h"
 
 namespace aim {
 namespace {
 
-class CreateLevelsPlaylistDialog {
- public:
-  void NotifyOpen(const std::string& scenario_name) {
-    open_ = true;
-    scenario_name_ = GetNameInfo(scenario_name).base_name;
-  }
-
-  bool Draw(Application& app) {
-    ImGui::IdGuard cid("CreateLevelsPlaylistDialogContent");
-    bool did_add = false;
-    if (is_open_) {
-      if (ImGui::BeginDefaultPopupModal(id_.c_str(), &is_open_)) {
-        ImGui::SimpleDropdown("BundlePicker",
-                              name_.mutable_bundle_name(),
-                              bundle_names_,
-                              ImGui::GetFrameHeight() * 9);
-        ImGui::SameLine();
-        ImGui::InputText("##RelativeNameInput", name_.mutable_relative_name());
-
-        ImGui::Spacing();
-        if (ImGui::Button("Create playlist")) {
-          auto taken_names =
-              app.playlist_manager().GetAllRelativeNamesInBundle(name_.bundle_name());
-          *name_.mutable_relative_name() = MakeUniqueName(name_.relative_name(), taken_names);
-          PlaylistDef def;
-          auto* levels = def.mutable_levels();
-          levels->set_base_scenario(scenario_name_);
-          levels->set_max_level(40);
-          app.playlist_manager().UpdatePlaylist(name_.full_name(), def);
-          bool saved = app.bundle_manager().SaveDirtyBundles();
-          if (saved) {
-            app.playlist_manager().SetCurrentPlaylist(name_.full_name());
-            app.history_manager().UpdateRecentView(ObjectType::PLAYLIST, name_.full_name());
-            app.state().go_to_app_screen = AppScreen::PLAYLISTS;
-            did_add = true;
-          }
-          // TODO: Error popup if failed to save.
-          ImGui::CloseCurrentPopup();
-          is_open_ = false;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) {
-          is_open_ = false;
-          ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-      }
-    }
-    if (open_) {
-      ImGui::OpenPopup(id_.c_str());
-      open_ = false;
-      is_open_ = true;
-      bundle_names_ = app.bundle_manager().GetWritableBundleNames();
-
-      name_ = ResourceName::Parse(scenario_name_);
-      if (app.bundle_manager().IsBundleReadonly(name_.bundle_name())) {
-        *name_.mutable_bundle_name() = kUserBundleName;
-      }
-    }
-    return did_add;
-  }
-
- private:
-  bool open_ = false;
-  bool is_open_ = false;
-  std::string scenario_name_;
-
-  ResourceName name_;
-  std::vector<std::string> bundle_names_;
-  std::string id_ = "CreateLevelsPlaylistDialog";
-};
-
-struct ScenarioDialogs {
-  ImGui::ConfirmationDialog<std::string> delete_confirmation_dialog{"DeleteConfirmationDialog"};
-  CreateLevelsPlaylistDialog create_levels_playlist_dialog;
-  SelectVariationDialog select_variation_dialog{"SelectScenarioVariation", ObjectType::SCENARIO};
-};
-
-// TODO: Share with ObjectBrowser menu somehow.
-void DrawScenarioRightClickMenu(const char* popup_id,
-                                const std::string& scenario_name,
-                                ScenarioDialogs* dialogs,
-                                Application& app) {
-  if (!ImGui::BeginPopupContextItem(popup_id)) {
-    return;
-  }
-
-  bool is_readonly = app.bundle_manager().IsBundleReadonly(GetBundleName(scenario_name));
-  if (!is_readonly && ImGui::Selectable(std::format("{} Edit", icons::kEdit))) {
-    ScenarioEditorOptions opts;
-    opts.scenario_name = scenario_name;
-    app.PushNextScreen(CreateScenarioEditorScreen(opts));
-  }
-  if (ImGui::Selectable(std::format("{} Copy", icons::kContentCopy))) {
-    ScenarioEditorOptions opts;
-    opts.scenario_name = scenario_name;
-    opts.is_new_copy = true;
-    app.PushNextScreen(CreateScenarioEditorScreen(opts));
-  }
-  if (ImGui::Selectable(std::format("{} Select variation", icons::kTune))) {
-    dialogs->select_variation_dialog.NotifyOpen(scenario_name);
-  }
-  if (ImGui::Selectable(std::format("{} Clear variation", icons::kClear))) {
-    NameInfo clear_name = GetNameInfo(scenario_name);
-    clear_name.ClearVariations();
-    std::string new_name = clear_name.GetFullName();
-    app.scenario_manager().SetCurrentScenario(new_name);
-    app.history_manager().UpdateRecentView(ObjectType::SCENARIO, new_name);
-  }
-  if (ImGui::Selectable(std::format("{} Recents", icons::kClear))) {
-    app.history_manager().DeleteRecentView(ObjectType::SCENARIO, scenario_name);
-  }
-  if (ImGui::BeginMenu("Add to playlist")) {
-    ImGui::LoopId playlist_loop_id;
-    std::string selected_playlist;
-    auto recent_playlists = app.history_manager().GetCachedRecentNames(ObjectType::PLAYLIST);
-    int playlist_count = 0;
-    for (int i = 0; i < recent_playlists->size(); ++i) {
-      if (playlist_count >= 6) {
-        break;
-      }
-      const std::string& playlist_name = (*recent_playlists)[i];
-      auto id = playlist_loop_id.Get("AddToPlaylist");
-      auto maybe_playlist = app.playlist_manager().GetPlaylist(playlist_name);
-      if (!maybe_playlist.has_value() || maybe_playlist->def().has_levels()) {
-        continue;
-      }
-      playlist_count++;
-      if (ImGui::MenuItem(playlist_name.c_str())) {
-        selected_playlist = playlist_name;
-      }
-    }
-    if (selected_playlist.size() > 0) {
-      app.playlist_manager().AddScenarioToPlaylist(selected_playlist, scenario_name);
-      app.bundle_manager().SaveBundle(ResourceName::Parse(selected_playlist).bundle_name());
-    }
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu("Advanced")) {
-    if (ImGui::Selectable("View stats")) {
-      app.PushNextScreen(CreateStatsScreen(
-          scenario_name, app.stats_manager().GetLatestRunId(scenario_name), false));
-    }
-    if (ImGui::Selectable("Copy as reference")) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = scenario_name;
-      opts.is_new_copy = true;
-      opts.copy_as_reference = true;
-      app.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (ImGui::Selectable("Create levels playlist")) {
-      dialogs->create_levels_playlist_dialog.NotifyOpen(scenario_name);
-    }
-    ImGui::EndMenu();
-  }
-  if (!is_readonly) {
-    ImGui::SpacedSeparator();
-    if (ImGui::Selectable(std::format("{} Delete", icons::kDelete))) {
-      std::string base_name = GetNameInfo(scenario_name).base_name;
-      dialogs->delete_confirmation_dialog.NotifyOpen(std::format("Delete \"{}\"?", base_name),
-                                                     base_name);
-    }
-  }
-  ImGui::EndPopup();
-}
-
 class ScenariosComponentImpl : public ScenariosComponent {
  public:
   void Show() override {
-    std::optional<std::string> scenario_to_delete =
-        dialogs_.delete_confirmation_dialog.Draw("Delete");
-    if (scenario_to_delete) {
-      auto maybe_scenario = app_.scenario_manager().GetScenario(*scenario_to_delete);
-      if (maybe_scenario.has_value()) {
-        app_.scenario_manager().DeleteScenario(maybe_scenario->name);
-        app_.bundle_manager().SaveDirtyBundles();
-      }
-    }
-    dialogs_.create_levels_playlist_dialog.Draw(app_);
-
-    std::string updated_scenario_variation_name;
-    if (dialogs_.select_variation_dialog.Draw(&updated_scenario_variation_name)) {
-      app_.scenario_manager().SetCurrentScenario(updated_scenario_variation_name);
-      // TODO: Add to history?
-    }
+    scenario_menu_.DrawDialogs();
 
     ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV;
     if (ImGui::BeginTable("ScenarioColumns", 2, flags)) {
@@ -246,20 +62,6 @@ class ScenariosComponentImpl : public ScenariosComponent {
     if (result.selected_object_name) {
       app_.scenario_manager().SetCurrentScenario(*result.selected_object_name);
     }
-    if (result.edit_object_name) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = *result.edit_object_name;
-      app_.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (result.copy_object_name) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = *result.copy_object_name;
-      opts.is_new_copy = true;
-      app_.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (result.create_level_playlist_for_scenario) {
-      dialogs_.create_levels_playlist_dialog.NotifyOpen(*result.create_level_playlist_for_scenario);
-    }
   }
 
   void DrawCurrentScenarioPanel() {
@@ -279,10 +81,12 @@ class ScenariosComponentImpl : public ScenariosComponent {
     ImGui::Text(item.name);
     const NameInfo name_info = GetNameInfo(item.name);
 
-    ImGui::SameLine();
+    ScenarioContextMenuOptions menu_options;
+    menu_options.show_remove_from_recents = true;
+
     const char* popup_id = "CurrentScenarioMenu";
-    DrawScenarioRightClickMenu(popup_id, item.name, &dialogs_, app_);
-    ImGui::OpenPopupOnItemClick(popup_id, ImGuiPopupFlags_MouseButtonRight);
+    scenario_menu_.DrawForLastItem(popup_id, item.name, menu_options);
+    ImGui::SameLine();
     if (ImGui::MenuButton()) {
       ImGui::OpenPopup(popup_id);
     }
@@ -389,9 +193,7 @@ class ScenariosComponentImpl : public ScenariosComponent {
       if (ImGui::Button(referenced_scenario)) {
         app_.scenario_manager().SetCurrentScenario(referenced_scenario);
       }
-      const char* popup_id = "ReferencedScenarioMenu";
-      DrawScenarioRightClickMenu(popup_id, referenced_scenario, &dialogs_, app_);
-      ImGui::OpenPopupOnItemClick(popup_id, ImGuiPopupFlags_MouseButtonRight);
+      scenario_menu_.DrawForLastItem("ReferencedScenarioMenu", referenced_scenario, menu_options);
     }
 
     if (!referencing_scenarios_.empty()) {
@@ -408,9 +210,7 @@ class ScenariosComponentImpl : public ScenariosComponent {
         if (ImGui::Button(name)) {
           app_.scenario_manager().SetCurrentScenario(name);
         }
-        const char* popup_id = "ReferencingScenarioMenu";
-        DrawScenarioRightClickMenu(popup_id, name, &dialogs_, app_);
-        ImGui::OpenPopupOnItemClick(popup_id, ImGuiPopupFlags_MouseButtonRight);
+        scenario_menu_.DrawForLastItem("ReferencingScenarioMenu", name, menu_options);
       }
       ImGui::Unindent();
     }
@@ -476,7 +276,7 @@ class ScenariosComponentImpl : public ScenariosComponent {
   std::optional<std::vector<std::string>> matching_playlists_;
   std::vector<std::string> referencing_scenarios_;
 
-  ScenarioDialogs dialogs_;
+  ScenarioContextMenu scenario_menu_{"ScenariosContextMenu"};
 };
 
 }  // namespace

@@ -16,11 +16,9 @@
 #include "aim/core/local_store.h"
 #include "aim/core/playlist_manager.h"
 #include "aim/core/scenario_manager.h"
-#include "aim/core/stats_manager.h"
-#include "aim/ui/editor/scenario_editor_screen.h"
+#include "aim/ui/scenario_context_menu.h"
 #include "aim/ui/search_selector.h"
 #include "aim/ui/select_variation_dialog.h"
-#include "aim/ui/stats/stats_screen.h"
 #include "aim/ui/ui_app.h"
 #include "editor/scenario_editor_common.h"
 #include "imgui.h"
@@ -110,21 +108,26 @@ class ObjectBrowserImpl : public ObjectBrowser {
   void Draw(Result* result) override {
     ImGui::IdGuard cid(type_name_ + "SearchList");
 
-    std::string selected_variation_name;
-    if (select_variation_dialog_.Draw(&selected_variation_name)) {
-      result->selected_object_name = selected_variation_name;
-    }
-
-    auto to_delete = delete_confirmation_dialog_.Draw("Delete");
-    if (to_delete) {
-      if (type_ == ObjectType::GUIDE) {
-        app_.guide_manager().DeleteGuide(*to_delete);
-      } else if (type_ == ObjectType::PLAYLIST) {
-        app_.playlist_manager().DeletePlaylist(*to_delete);
-      } else if (type_ == ObjectType::SCENARIO) {
-        app_.scenario_manager().DeleteScenario(*to_delete);
+    if (type_ == ObjectType::SCENARIO) {
+      auto dialog_result = scenario_menu_.DrawDialogs(/*auto_select_variation=*/false);
+      if (dialog_result.selected_variation) {
+        result->selected_object_name = *dialog_result.selected_variation;
       }
-      app_.bundle_manager().SaveDirtyBundles();
+    } else {
+      std::string selected_variation_name;
+      if (select_variation_dialog_.Draw(&selected_variation_name)) {
+        result->selected_object_name = selected_variation_name;
+      }
+
+      auto to_delete = delete_confirmation_dialog_.Draw("Delete");
+      if (to_delete) {
+        if (type_ == ObjectType::GUIDE) {
+          app_.guide_manager().DeleteGuide(*to_delete);
+        } else if (type_ == ObjectType::PLAYLIST) {
+          app_.playlist_manager().DeletePlaylist(*to_delete);
+        }
+        app_.bundle_manager().SaveDirtyBundles();
+      }
     }
 
     ImVec2 char_size = ImGui::CalcTextSize("A");
@@ -274,7 +277,6 @@ class ObjectBrowserImpl : public ObjectBrowser {
     }
 
     bool is_scenario = type_ == ObjectType::SCENARIO;
-    bool is_playlist = type_ == ObjectType::PLAYLIST;
 
     if (ImGui::Button(name)) {
       result->selected_object_name = name;
@@ -282,98 +284,50 @@ class ObjectBrowserImpl : public ObjectBrowser {
     ImGui::HelpTooltip(name, 0.6);
 
     if (!is_selector_) {
-      const char* menu_id = "ItemMenu";
-      if (ImGui::BeginPopupContextItem(menu_id)) {
-        NameInfo name_info = GetNameInfo(name);
-        auto resource_name = ResourceName::Parse(name);
-        bool is_readonly = is_readonly_object ||
-                           app_.bundle_manager().IsBundleReadonly(resource_name.bundle_name());
+      if (is_scenario) {
+        ScenarioContextMenuOptions menu_options;
+        menu_options.show_remove_from_recents = true;
+        scenario_menu_.DrawForLastItem("ItemMenu", name, menu_options);
+      } else {
+        const char* menu_id = "ItemMenu";
+        if (ImGui::BeginPopupContextItem(menu_id)) {
+          NameInfo name_info = GetNameInfo(name);
+          auto resource_name = ResourceName::Parse(name);
+          bool is_readonly = is_readonly_object ||
+                             app_.bundle_manager().IsBundleReadonly(resource_name.bundle_name());
 
-        if (!is_readonly) {
-          if (ImGui::Selectable(std::format("{} Edit", icons::kEdit))) {
-            result->edit_object_name = name;
+          if (!is_readonly) {
+            if (ImGui::Selectable(std::format("{} Edit", icons::kEdit))) {
+              result->edit_object_name = name;
+            }
           }
-        }
 
-        if (ImGui::Selectable(std::format("{} Copy", icons::kContentCopy))) {
-          result->copy_object_name = name;
-        }
-
-        if (ImGui::Selectable(std::format("{} Select variation", icons::kTune))) {
-          select_variation_dialog_.NotifyOpen(name);
-        }
-
-        if (ImGui::Selectable(std::format("{} Recents", icons::kClose))) {
-          app_.history_manager().DeleteRecentView(type_, name);
-        }
-
-        if (is_scenario) {
-          if (ImGui::BeginMenu("Add to")) {
-            DrawAddScenarioToPlaylistMenu(name);
-            ImGui::EndMenu();
+          if (ImGui::Selectable(std::format("{} Copy", icons::kContentCopy))) {
+            result->copy_object_name = name;
           }
-          if (ImGui::BeginMenu("Advanced")) {
-            DrawAdvancedScenarioMenu(name, result);
-            ImGui::EndMenu();
-          }
-        }
 
-        if (!is_readonly && !name_info.HasDynamicSuffix()) {
-          ImGui::SpacedSeparator();
-          if (ImGui::Selectable(std::format("{} Delete", icons::kDelete))) {
-            delete_confirmation_dialog_.NotifyOpen(std::format("Delete \"{}\"?", name), name);
+          if (ImGui::Selectable(std::format("{} Select variation", icons::kTune))) {
+            select_variation_dialog_.NotifyOpen(name);
           }
+
+          if (ImGui::Selectable(std::format("{} Recents", icons::kClose))) {
+            app_.history_manager().DeleteRecentView(type_, name);
+          }
+
+          if (!is_readonly && !name_info.HasDynamicSuffix()) {
+            ImGui::SpacedSeparator();
+            if (ImGui::Selectable(std::format("{} Delete", icons::kDelete))) {
+              delete_confirmation_dialog_.NotifyOpen(std::format("Delete \"{}\"?", name), name);
+            }
+          }
+          ImGui::EndPopup();
         }
-        ImGui::EndPopup();
+        ImGui::OpenPopupOnItemClick(menu_id, ImGuiPopupFlags_MouseButtonRight);
       }
-      ImGui::OpenPopupOnItemClick(menu_id, ImGuiPopupFlags_MouseButtonRight);
     }
 
     ImGui::SameLine();
     DrawStarButton(type_, name, app_);
-  }
-
-  void DrawAddScenarioToPlaylistMenu(const std::string& name) {
-    ImGui::LoopId playlist_loop_id;
-    std::string selected_playlist;
-    auto recent_playlists = app_.history_manager().GetCachedRecentNames(ObjectType::PLAYLIST);
-    int playlist_count = 0;
-    for (int i = 0; i < recent_playlists->size(); ++i) {
-      if (playlist_count >= 6) {
-        break;
-      }
-      const std::string& playlist_name = (*recent_playlists)[i];
-      auto id = playlist_loop_id.Get("AddToPlaylist");
-      auto maybe_playlist = app_.playlist_manager().GetPlaylist(playlist_name);
-      if (!maybe_playlist.has_value() || maybe_playlist->def().has_levels()) {
-        continue;
-      }
-      playlist_count++;
-      if (ImGui::MenuItem(playlist_name.c_str())) {
-        selected_playlist = playlist_name;
-      }
-    }
-    if (selected_playlist.size() > 0) {
-      app_.playlist_manager().AddScenarioToPlaylist(selected_playlist, name);
-      app_.bundle_manager().SaveDirtyBundles();
-    }
-  }
-
-  void DrawAdvancedScenarioMenu(const std::string& name, Result* result) {
-    if (ImGui::Selectable("View stats")) {
-      app_.PushNextScreen(
-          CreateStatsScreen(name, app_.stats_manager().GetLatestRunId(name), false));
-    }
-    if (ImGui::Selectable("Copy as reference")) {
-      ScenarioEditorOptions opts;
-      opts.scenario_name = name;
-      opts.is_new_copy = true;
-      opts.copy_as_reference = true;
-      app_.PushNextScreen(CreateScenarioEditorScreen(opts));
-    }
-    if (ImGui::Selectable("Create levels playlist")) {
-      result->create_level_playlist_for_scenario = name;
-    }
   }
 
   void DrawMissingItem(const std::string& name) {
@@ -582,6 +536,7 @@ class ObjectBrowserImpl : public ObjectBrowser {
   AllNames all_names_;
   std::optional<std::vector<int>> filtered_names_indices_;
   SelectVariationDialog select_variation_dialog_{"ObjectBrowserVariationDialog", type_};
+  ScenarioContextMenu scenario_menu_{"ObjectBrowserScenarioMenu"};
   Lazy<std::vector<std::string>> bundle_names_;
   std::string bundle_name_filter_;
   std::string handled_bundle_name_filter_;
