@@ -276,5 +276,110 @@ TEST(DrawDataTest, PillCylinderBillboardWorksForVerticalAndTiltedAxes) {
   }
 }
 
+TEST(DrawDataTest, PillTargetDrawsHealthBarAboveTopCap) {
+  TextureManager texture_manager({}, nullptr);
+  Room room;
+  Theme theme;
+  HealthBarSettings health_bar;
+  health_bar.set_show(true);
+
+  Target pill;
+  pill.is_pill = true;
+  pill.position = glm::vec3(1.0f, 10.0f, 2.0f);
+  pill.radius = 2.0f;
+  pill.height = 10.0f;  // top of pill is at z = 2 + 5 = 7.
+  pill.pill_up = glm::vec3(0.0f, 0.0f, 1.0f);
+  pill.health_clicks = 4;
+  pill.click_count = 1;  // 75% health remaining.
+
+  LookAtInfo look_at{};
+  look_at.position = glm::vec3(1.0f, 0.0f, 2.0f);
+
+  const float full_width = pill.radius * 2.8f;
+  const float bar_height = full_width * 0.18f;
+  const float height_above = bar_height * 0.35f;
+  const glm::vec3 expected_center =
+      pill.position + glm::vec3(0.0f, 0.0f, pill.height * 0.5f + height_above + bar_height * 0.5f);
+  const glm::vec3 expected_right(1.0f, 0.0f, 0.0f);
+
+  // Damaged vertical pill: renders full 3D pill (cylinder + 2 cap spheres) and 2 health bar quads.
+  {
+    DrawData draw_data;
+    GetDrawDataForScenario(glm::mat4(1.0f),
+                           room,
+                           /*draw_center=*/false,
+                           theme,
+                           health_bar,
+                           {pill},
+                           look_at,
+                           texture_manager,
+                           &draw_data);
+
+    ASSERT_EQ(draw_data.solid_cylinders.size(), 1u);
+    ASSERT_EQ(draw_data.solid_spheres.size(), 2u);
+    EXPECT_TRUE(draw_data.solid_circles.empty());
+    ASSERT_EQ(draw_data.solid_quads.size(), 2u);
+
+    ExpectValidBillboardModel(
+        draw_data.solid_quads[0].transform,
+        expected_center + expected_right * ((0.75f - 1.0f) * 0.5f * full_width),
+        full_width * 0.75f,
+        bar_height);
+    ExpectValidBillboardModel(draw_data.solid_quads[1].transform,
+                              expected_center + expected_right * (0.75f * 0.5f * full_width),
+                              full_width * 0.25f,
+                              bar_height);
+  }
+
+  // Respects only_damaged when pill is at full health.
+  {
+    Target undamaged_pill = pill;
+    undamaged_pill.click_count = 0;
+    HealthBarSettings only_damaged_settings = health_bar;
+    only_damaged_settings.set_only_damaged(true);
+
+    DrawData draw_data;
+    GetDrawDataForScenario(glm::mat4(1.0f),
+                           room,
+                           /*draw_center=*/false,
+                           theme,
+                           only_damaged_settings,
+                           {undamaged_pill},
+                           look_at,
+                           texture_manager,
+                           &draw_data);
+
+    EXPECT_TRUE(draw_data.solid_quads.empty());
+  }
+
+  // Tilted pill clears the highest vertical extent of the tilted capsule.
+  {
+    Target tilted_pill = pill;
+    tilted_pill.click_count = 0;  // 100% health -> single quad.
+    tilted_pill.pill_up = glm::normalize(glm::vec3(1.0f, 0.0f, 1.0f));
+    const float cyl_height = tilted_pill.height - tilted_pill.radius * 2.0f;
+    const float expected_top_offset =
+        std::abs(tilted_pill.pill_up.z) * (cyl_height * 0.5f) + tilted_pill.radius;
+    const glm::vec3 tilted_bar_center =
+        tilted_pill.position +
+        glm::vec3(0.0f, 0.0f, expected_top_offset + height_above + bar_height * 0.5f);
+
+    DrawData draw_data;
+    GetDrawDataForScenario(glm::mat4(1.0f),
+                           room,
+                           /*draw_center=*/false,
+                           theme,
+                           health_bar,
+                           {tilted_pill},
+                           look_at,
+                           texture_manager,
+                           &draw_data);
+
+    ASSERT_EQ(draw_data.solid_quads.size(), 1u);
+    ExpectValidBillboardModel(
+        draw_data.solid_quads[0].transform, tilted_bar_center, full_width, bar_height);
+  }
+}
+
 }  // namespace
 }  // namespace aim

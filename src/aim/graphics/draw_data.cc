@@ -438,33 +438,37 @@ class DrawDataBuilder {
       }
       const glm::vec3& color = target.is_ghost ? ghost_target_color : target_color;
       bool should_draw_center = try_to_draw_center && !target.is_ghost;
+      float top_z_offset = target.radius;
       if (target.is_pill && target.height >= (target.radius * 2.0f)) {
         Cylinder c;
         c.radius = target.radius;
         c.up = NormalizeOrDefaultUp(target.pill_up);
         c.height = target.height - (target.radius * 2);
         c.position = target.position;
+        top_z_offset = std::abs(c.up.z) * (c.height * 0.5f) + target.radius;
 
-        if (should_draw_center) {
+        if (should_draw_center || target.HasHealth()) {
           AddDrawCylinder(view_projection, c, color, draw_data);
         } else {
           AddDrawCylinderQuad(view_projection, c, color, look_at, draw_data);
         }
 
         glm::vec3 top = c.position + c.up * (c.height * 0.5f);
-        AddDrawSphereCircle(view_projection, top, target.radius, color, look_at, draw_data);
-
         glm::vec3 bottom = c.position + c.up * (c.height * -0.5f);
-        AddDrawSphereCircle(view_projection, bottom, target.radius, color, look_at, draw_data);
+        if (target.HasHealth()) {
+          // Health bars can clip with billboarded targets so draw the full 3D pill to reduce
+          // visual issues.
+          AddDrawSphere(view_projection, top, target.radius, color, draw_data);
+          AddDrawSphere(view_projection, bottom, target.radius, color, draw_data);
+        } else {
+          AddDrawSphereCircle(view_projection, top, target.radius, color, look_at, draw_data);
+          AddDrawSphereCircle(view_projection, bottom, target.radius, color, look_at, draw_data);
+        }
 
         if (should_draw_center) {
           AddDrawCylinderQuadCenter(view_projection, c, center_target_color, look_at, draw_data);
         }
-
-        continue;
-      }
-
-      if (should_draw_center) {
+      } else if (should_draw_center) {
         AddDrawSphereCircle(
             view_projection, target.position, target.radius, color, look_at, draw_data);
         AddDrawSphere(view_projection,
@@ -490,6 +494,7 @@ class DrawDataBuilder {
                            target.GetHealthPercent(),
                            target.position,
                            target.radius,
+                           top_z_offset,
                            look_at,
                            health_bar_settings,
                            health_color,
@@ -577,21 +582,23 @@ class DrawDataBuilder {
                         float health_percent,
                         const glm::vec3& position,
                         float radius,
+                        float top_z_offset,
                         const LookAtInfo& look_at,
                         const HealthBarSettings& health_bar_settings,
                         const glm::vec4& health_color,
                         const glm::vec4& health_background_color,
                         DrawData* draw_data) {
-    float width = radius * 2.8;
+    float width = radius * 2.8f;
     if (health_bar_settings.has_size()) {
       width *= health_bar_settings.size();
     }
 
-    float height = width * 0.18;
+    float height = width * 0.18f;
 
     float height_above_target = height * 0.35f;
     glm::vec3 up(0.0f, 0.0f, 1.0f);
-    glm::vec3 health_bar_center = position + up * (height_above_target + radius + (height * 0.5f));
+    glm::vec3 health_bar_center =
+        position + up * (height_above_target + top_z_offset + (height * 0.5f));
     BillboardBasis basis = MakeAxialBillboardBasis(health_bar_center, look_at.position, up);
 
     if (health_percent >= 1.0f) {
