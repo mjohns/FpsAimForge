@@ -20,6 +20,7 @@ set(TEST_SOURCES
   "collections_test.cc"
   "files_test.cc"
   "http_test.cc"
+  "log_test.cc"
   "replay_test.cc"
   "system_test.cc"
 )
