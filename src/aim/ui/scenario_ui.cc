@@ -156,11 +156,18 @@ class ScenariosComponentImpl : public ScenariosComponent {
 
       std::string last_run_str = GetHowLongAgoStringFromEpochSeconds(
           stats.last_run_stats.epoch_seconds, GetNowEpochSeconds());
+      ImGui::AlignTextToFramePadding();
       if (stats.total_runs == 1) {
         ImGui::TextFmt("1 run ({})", last_run_str);
       } else {
         ImGui::TextFmt("{} runs ({})", stats.total_runs, last_run_str);
       }
+      ImGui::SameLine();
+      if (ImGui::Button(icons::kQueryStats)) {
+        app_.GetCurrentScreen()->PushNextScreen(
+            CreateStatsScreen(item.name, app_.stats_manager().GetLatestRunId(item.name), false));
+      }
+      ImGui::HelpTooltip("View stats for all runs");
     }
 
     std::string description = FirstNonEmpty(item.unevaluated_def.description(),
