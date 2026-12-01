@@ -1,6 +1,7 @@
 #include "renderer.h"
 
 #include <cassert>
+#include <utility>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 #include "SDL3/SDL_gpu.h"
@@ -16,8 +17,18 @@ namespace aim {
 namespace {
 
 constexpr const int kQuadNumVertices = 6;
+constexpr const int kSphereSubdivisions = 3;
+constexpr const int kCylinderNumSegments = 100;
+constexpr const int kCylinderWallNumSegments = 400;
+constexpr const int kCircleNumSegments = 64;
 constexpr const float kMaxDistance = 1500.0f;
 constexpr const u32 kMaxSolidColorInstances = 1500;
+
+struct IndexedMeshRange {
+  u32 first_index = 0;
+  u32 num_indices = 0;
+  Sint32 vertex_offset = 0;
+};
 
 void PushGpuDebugGroup(SDL_GPUCommandBuffer* command_buffer, const char* name) {
   if constexpr (kIsDebugBuild) {
@@ -127,6 +138,10 @@ class RendererImpl : public Renderer {
       SDL_ReleaseGPUBuffer(device_, packed_vertex_buffer_);
       packed_vertex_buffer_ = nullptr;
     }
+    if (packed_index_buffer_ != nullptr) {
+      SDL_ReleaseGPUBuffer(device_, packed_index_buffer_);
+      packed_index_buffer_ = nullptr;
+    }
     if (packed_textured_vertex_buffer_ != nullptr) {
       SDL_ReleaseGPUBuffer(device_, packed_textured_vertex_buffer_);
       packed_textured_vertex_buffer_ = nullptr;
@@ -214,14 +229,15 @@ class RendererImpl : public Renderer {
     SDL_GPUCommandBuffer* upload_command_buffer = SDL_AcquireGPUCommandBuffer(device_);
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_command_buffer);
 
-    std::vector<VertexAndTexCoord> cylinder_wall_vertices = GenerateCylinderWallVertices(400);
-    num_cylinder_wall_vertices_ = cylinder_wall_vertices.size();
+    std::vector<VertexAndTexCoord> cylinder_wall_vertices =
+        GenerateCylinderWallVertices(kCylinderWallNumSegments);
+    num_textured_cylinder_wall_vertices_ = cylinder_wall_vertices.size();
 
     std::vector<VertexAndTexCoord> quad_vertices = GenerateQuadVertices();
     assert(quad_vertices.size() == kQuadNumVertices && "kQuadNumVertices is not correct");
 
-    SDL_GPUTransferBuffer* packed_transfer_buffer =
-        CreatePackedGeometryVertexBuffer(quad_vertices, cylinder_wall_vertices, copy_pass);
+    auto [packed_vertex_transfer_buffer, packed_index_transfer_buffer] =
+        CreatePackedSolidGeometryBuffers(copy_pass);
     SDL_GPUTransferBuffer* packed_textured_transfer_buffer =
         CreatePackedTexturedGeometryVertexBuffer(quad_vertices, cylinder_wall_vertices, copy_pass);
 
@@ -240,7 +256,8 @@ class RendererImpl : public Renderer {
 
     SDL_EndGPUCopyPass(copy_pass);
     SDL_SubmitGPUCommandBuffer(upload_command_buffer);
-    SDL_ReleaseGPUTransferBuffer(device_, packed_transfer_buffer);
+    SDL_ReleaseGPUTransferBuffer(device_, packed_vertex_transfer_buffer);
+    SDL_ReleaseGPUTransferBuffer(device_, packed_index_transfer_buffer);
     SDL_ReleaseGPUTransferBuffer(device_, packed_textured_transfer_buffer);
 
     CleanupShaders();
@@ -499,7 +516,7 @@ class RendererImpl : public Renderer {
       int num_vertices = kQuadNumVertices;
       int offset = textured_quad_vertices_offset_;
       if (data.is_cylinder) {
-        num_vertices = num_cylinder_wall_vertices_;
+        num_vertices = num_textured_cylinder_wall_vertices_;
         offset = textured_cylinder_wall_vertices_offset_;
       }
       SDL_DrawGPUPrimitives(ctx->render_pass, num_vertices, 1, offset, 0);
@@ -603,58 +620,39 @@ class RendererImpl : public Renderer {
     SDL_BindGPUGraphicsPipeline(ctx->render_pass, solid_color_pipeline_);
     // Bind instance data.
     SDL_BindGPUVertexStorageBuffers(ctx->render_pass, 0, &solid_color_instance_buffer_, 1);
-    SDL_GPUBufferBinding binding{};
-    binding.buffer = packed_vertex_buffer_;
-    binding.offset = 0;
-    SDL_BindGPUVertexBuffers(ctx->render_pass, 0, &binding, 1);
+    SDL_GPUBufferBinding vertex_binding{};
+    vertex_binding.buffer = packed_vertex_buffer_;
+    vertex_binding.offset = 0;
+    SDL_BindGPUVertexBuffers(ctx->render_pass, 0, &vertex_binding, 1);
 
-    auto set_instance_offset_uniform = [ctx](u32 offset) {
-      SolidColorInstancedUniform uniform_data;
-      uniform_data.instance_offset = offset;
-      SDL_PushGPUVertexUniformData(
-          ctx->command_buffer, 0, &uniform_data, sizeof(SolidColorInstancedUniform));
-    };
+    SDL_GPUBufferBinding index_binding{};
+    index_binding.buffer = packed_index_buffer_;
+    index_binding.offset = 0;
+    SDL_BindGPUIndexBuffer(ctx->render_pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 
-    if (instances.num_spheres > 0) {
-      set_instance_offset_uniform(instances.GetSpheresOffset());
-      SDL_DrawGPUPrimitives(ctx->render_pass,
-                            num_sphere_vertices_,
-                            instances.num_spheres,
-                            sphere_vertices_offset_,
-                            0);
-    }
+    auto draw_indexed_instances =
+        [ctx](const IndexedMeshRange& mesh, u32 instance_offset, u32 num_instances) {
+          if (num_instances == 0) {
+            return;
+          }
+          SolidColorInstancedUniform uniform_data;
+          uniform_data.instance_offset = instance_offset;
+          SDL_PushGPUVertexUniformData(
+              ctx->command_buffer, 0, &uniform_data, sizeof(SolidColorInstancedUniform));
+          SDL_DrawGPUIndexedPrimitives(ctx->render_pass,
+                                       mesh.num_indices,
+                                       num_instances,
+                                       mesh.first_index,
+                                       mesh.vertex_offset,
+                                       0);
+        };
 
-    if (instances.num_cylinders > 0) {
-      set_instance_offset_uniform(instances.GetCylindersOffset());
-      SDL_DrawGPUPrimitives(ctx->render_pass,
-                            num_cylinder_vertices_,
-                            instances.num_cylinders,
-                            cylinder_vertices_offset_,
-                            0);
-    }
-
-    if (instances.num_quads > 0) {
-      set_instance_offset_uniform(instances.GetQuadsOffset());
-      SDL_DrawGPUPrimitives(
-          ctx->render_pass, kQuadNumVertices, instances.num_quads, quad_vertices_offset_, 0);
-    }
-
-    if (instances.num_cylinder_walls > 0) {
-      set_instance_offset_uniform(instances.GetCylinderWallsOffset());
-      SDL_DrawGPUPrimitives(ctx->render_pass,
-                            num_cylinder_wall_vertices_,
-                            instances.num_cylinder_walls,
-                            cylinder_wall_vertices_offset_,
-                            0);
-    }
-    if (instances.num_circles > 0) {
-      set_instance_offset_uniform(instances.GetCirclesOffset());
-      SDL_DrawGPUPrimitives(ctx->render_pass,
-                            num_circle_vertices_,
-                            instances.num_circles,
-                            circle_vertices_offset_,
-                            0);
-    }
+    draw_indexed_instances(sphere_mesh_, instances.GetSpheresOffset(), instances.num_spheres);
+    draw_indexed_instances(cylinder_mesh_, instances.GetCylindersOffset(), instances.num_cylinders);
+    draw_indexed_instances(quad_mesh_, instances.GetQuadsOffset(), instances.num_quads);
+    draw_indexed_instances(
+        cylinder_wall_mesh_, instances.GetCylinderWallsOffset(), instances.num_cylinder_walls);
+    draw_indexed_instances(circle_mesh_, instances.GetCirclesOffset(), instances.num_circles);
 
     PopGpuDebugGroup(ctx->command_buffer);
   }
@@ -781,54 +779,54 @@ class RendererImpl : public Renderer {
     return pipeline_info;
   }
 
-  SDL_GPUTransferBuffer* CreatePackedGeometryVertexBuffer(
-      const std::vector<VertexAndTexCoord>& quad_vertices,
-      const std::vector<VertexAndTexCoord>& cylinder_wall_vertices,
+  std::pair<SDL_GPUTransferBuffer*, SDL_GPUTransferBuffer*> CreatePackedSolidGeometryBuffers(
       SDL_GPUCopyPass* copy_pass) {
-    std::vector<float> sphere_vertices = GenerateSphereVertices(3);
-    num_sphere_vertices_ = sphere_vertices.size() / 3;
+    static_assert(sizeof(glm::vec3) == sizeof(float) * 3);
 
-    std::vector<glm::vec3> cylinder_vertices = GenerateCylinderVertices(100);
-    num_cylinder_vertices_ = cylinder_vertices.size();
+    IndexedMesh sphere = GenerateSphereMesh(kSphereSubdivisions);
+    IndexedMesh quad = GenerateQuadMesh();
+    IndexedMesh cylinder = GenerateCylinderMesh(kCylinderNumSegments);
+    IndexedMesh cylinder_wall = GenerateCylinderWallMesh(kCylinderWallNumSegments);
+    IndexedMesh circle = GenerateCircleMesh(kCircleNumSegments);
 
-    auto circle_vertices = GenerateCircleVertices(200);
-    num_circle_vertices_ = circle_vertices.size();
+    std::vector<glm::vec3> packed_vertices;
+    packed_vertices.reserve(sphere.vertices.size() + quad.vertices.size() +
+                            cylinder.vertices.size() + cylinder_wall.vertices.size() +
+                            circle.vertices.size());
 
-    std::vector<float> packed_data = sphere_vertices;
-    packed_data.reserve(sphere_vertices.size() + (quad_vertices.size() * 3) +
-                        (circle_vertices.size() * 3) + (cylinder_vertices.size() * 3) +
-                        (cylinder_wall_vertices.size() * 3));
+    std::vector<u16> packed_indices;
+    packed_indices.reserve(sphere.indices.size() + quad.indices.size() + cylinder.indices.size() +
+                           cylinder_wall.indices.size() + circle.indices.size());
 
-    for (const VertexAndTexCoord& vt : quad_vertices) {
-      packed_data.push_back(vt.vertex.x);
-      packed_data.push_back(vt.vertex.y);
-      packed_data.push_back(vt.vertex.z);
-    }
-    for (const glm::vec3& v : cylinder_vertices) {
-      packed_data.push_back(v.x);
-      packed_data.push_back(v.y);
-      packed_data.push_back(v.z);
-    }
+    auto append_mesh = [&](const IndexedMesh& mesh) -> IndexedMeshRange {
+      IndexedMeshRange range;
+      range.first_index = static_cast<u32>(packed_indices.size());
+      range.num_indices = static_cast<u32>(mesh.indices.size());
+      range.vertex_offset = static_cast<Sint32>(packed_vertices.size());
+      packed_vertices.insert(packed_vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+      packed_indices.insert(packed_indices.end(), mesh.indices.begin(), mesh.indices.end());
+      return range;
+    };
 
-    for (const VertexAndTexCoord& vt : cylinder_wall_vertices) {
-      packed_data.push_back(vt.vertex.x);
-      packed_data.push_back(vt.vertex.y);
-      packed_data.push_back(vt.vertex.z);
-    }
-    for (const glm::vec3& v : circle_vertices) {
-      packed_data.push_back(v.x);
-      packed_data.push_back(v.y);
-      packed_data.push_back(v.z);
-    }
+    sphere_mesh_ = append_mesh(sphere);
+    quad_mesh_ = append_mesh(quad);
+    cylinder_mesh_ = append_mesh(cylinder);
+    cylinder_wall_mesh_ = append_mesh(cylinder_wall);
+    circle_mesh_ = append_mesh(circle);
 
-    sphere_vertices_offset_ = 0;
-    quad_vertices_offset_ = num_sphere_vertices_;
-    cylinder_vertices_offset_ = quad_vertices_offset_ + kQuadNumVertices;
-    cylinder_wall_vertices_offset_ = cylinder_vertices_offset_ + num_cylinder_vertices_;
-    circle_vertices_offset_ = cylinder_wall_vertices_offset_ + num_cylinder_wall_vertices_;
-
-    int size = sizeof(float) * packed_data.size();
-    return UploadBuffer(packed_data.data(), size, copy_pass, &packed_vertex_buffer_);
+    SDL_GPUTransferBuffer* vertex_transfer_buffer =
+        UploadBuffer(packed_vertices.data(),
+                     static_cast<int>(sizeof(glm::vec3) * packed_vertices.size()),
+                     copy_pass,
+                     &packed_vertex_buffer_,
+                     SDL_GPU_BUFFERUSAGE_VERTEX);
+    SDL_GPUTransferBuffer* index_transfer_buffer =
+        UploadBuffer(packed_indices.data(),
+                     static_cast<int>(sizeof(u16) * packed_indices.size()),
+                     copy_pass,
+                     &packed_index_buffer_,
+                     SDL_GPU_BUFFERUSAGE_INDEX);
+    return {vertex_transfer_buffer, index_transfer_buffer};
   }
 
   SDL_GPUTransferBuffer* CreatePackedTexturedGeometryVertexBuffer(
@@ -848,15 +846,17 @@ class RendererImpl : public Renderer {
     return UploadBuffer(packed_data.data(), size, copy_pass, &packed_textured_vertex_buffer_);
   }
 
-  SDL_GPUTransferBuffer* UploadBuffer(void* data,
-                                      int size,
-                                      SDL_GPUCopyPass* copy_pass,
-                                      SDL_GPUBuffer** vertex_buffer_out) {
-    SDL_GPUBufferCreateInfo vertex_buffer_create_info{};
-    vertex_buffer_create_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    vertex_buffer_create_info.size = size;
+  SDL_GPUTransferBuffer* UploadBuffer(
+      void* data,
+      int size,
+      SDL_GPUCopyPass* copy_pass,
+      SDL_GPUBuffer** buffer_out,
+      SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX) {
+    SDL_GPUBufferCreateInfo buffer_create_info{};
+    buffer_create_info.usage = usage;
+    buffer_create_info.size = size;
 
-    SDL_GPUBuffer* vertex_buffer = SDL_CreateGPUBuffer(device_, &vertex_buffer_create_info);
+    SDL_GPUBuffer* buffer = SDL_CreateGPUBuffer(device_, &buffer_create_info);
 
     // Set up buffer data
     SDL_GPUTransferBufferCreateInfo transfer_buffer_create_info{};
@@ -873,12 +873,12 @@ class RendererImpl : public Renderer {
     location.transfer_buffer = transfer_buffer;
     location.offset = 0;
     SDL_GPUBufferRegion region{};
-    region.buffer = vertex_buffer;
+    region.buffer = buffer;
     region.offset = 0;
     region.size = size;
     SDL_UploadToGPUBuffer(copy_pass, &location, &region, /*cycle=*/false);
 
-    *vertex_buffer_out = vertex_buffer;
+    *buffer_out = buffer;
     return transfer_buffer;
   }
 
@@ -892,6 +892,7 @@ class RendererImpl : public Renderer {
   SDL_Window* sdl_window_ = nullptr;
 
   SDL_GPUBuffer* packed_vertex_buffer_ = nullptr;
+  SDL_GPUBuffer* packed_index_buffer_ = nullptr;
   SDL_GPUBuffer* packed_textured_vertex_buffer_ = nullptr;
 
   SDL_GPUBuffer* solid_color_instance_buffer_ = nullptr;
@@ -902,17 +903,13 @@ class RendererImpl : public Renderer {
 
   SDL_GPUSampleCount msaa_sample_count_ = SDL_GPU_SAMPLECOUNT_1;
 
-  unsigned int num_sphere_vertices_ = 0;
-  unsigned int num_cylinder_wall_vertices_ = 0;
-  unsigned int num_cylinder_vertices_ = 0;
-  unsigned int num_circle_vertices_ = 0;
+  IndexedMeshRange sphere_mesh_;
+  IndexedMeshRange quad_mesh_;
+  IndexedMeshRange cylinder_mesh_;
+  IndexedMeshRange cylinder_wall_mesh_;
+  IndexedMeshRange circle_mesh_;
 
-  unsigned int sphere_vertices_offset_ = 0;
-  unsigned int cylinder_vertices_offset_ = 0;
-  unsigned int cylinder_wall_vertices_offset_ = 0;
-  unsigned int quad_vertices_offset_ = 0;
-  unsigned int circle_vertices_offset_ = 0;
-
+  unsigned int num_textured_cylinder_wall_vertices_ = 0;
   unsigned int textured_cylinder_wall_vertices_offset_ = 0;
   unsigned int textured_quad_vertices_offset_ = 0;
 
