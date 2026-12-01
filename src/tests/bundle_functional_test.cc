@@ -616,3 +616,39 @@ TEST_F(BundleFunctionalTest, GetGithubRepoNameFromUrl) {
               StrEq("mjohns/FpsAimForgeBundles"));
   EXPECT_THAT(GetGithubRepoNameFromUrl("https://foo.com/mjohns/FpsAimForgeBundles"), StrEq(""));
 }
+
+TEST_F(BundleFunctionalTest, RejectsPathTraversalInBundlesAndPacks) {
+  auto outside_bundle = temp_dir_path_ / "user" / "outside.bundle.json";
+  auto outside_pack = temp_dir_path_ / "user" / "outside.pack.bin";
+  ASSERT_TRUE(WriteStringToFile(outside_bundle, "keep_bundle"));
+  ASSERT_TRUE(WriteStringToFile(outside_pack, "keep_pack"));
+
+  // Save/Copy/Delete bundle with traversal names must be rejected.
+  EXPECT_FALSE(bundle_manager_->SaveBundle("../outside"));
+  EXPECT_FALSE(bundle_manager_->CopyBundle("USER", "../outside"));
+  EXPECT_FALSE(bundle_manager_->CopyBundle("../outside", "SAFE"));
+  bundle_manager_->DeleteBundle("../outside");
+
+  // Update/Delete bundle pack with traversal names must be rejected.
+  BundlePackInfo evil_pack;
+  evil_pack.set_bundle_pack_name("../outside");
+  bundle_manager_->UpdateBundlePackInfo(evil_pack);
+  EXPECT_FALSE(bundle_manager_->GetBundlePackInfo("../outside").has_value());
+  bundle_manager_->DeleteBundlePack("../outside");
+
+  // Outside files must still exist with original content.
+  EXPECT_THAT(ReadFileContentAsString(outside_bundle),
+              Optional(::testing::StartsWith("keep_bundle")));
+  EXPECT_THAT(ReadFileContentAsString(outside_pack),
+              Optional(::testing::StartsWith("keep_pack")));
+
+  // Pack containing invalid/traversal bundle names must skip them on load.
+  BundlePack crafted_pack;
+  *crafted_pack.add_items() = MakePackItem("../evil", "evil_playlist");
+  *crafted_pack.add_items() = MakePackItem("GOOD", "good_playlist");
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("Default"), crafted_pack));
+
+  bundle_manager_->LoadBundlesFromDisk();
+  EXPECT_THAT(bundle_manager_->GetBundleNames(), ElementsAre("GOOD"));
+  EXPECT_FALSE(bundle_manager_->GetBundleInfo("../evil").has_value());
+}

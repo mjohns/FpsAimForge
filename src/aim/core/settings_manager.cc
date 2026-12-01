@@ -227,12 +227,15 @@ class SettingsManagerImpl : public SettingsManager {
       return it->second;
     }
 
-    auto path = crosshair_dir_ / std::format("{}.json", name);
     Crosshair crosshair = GetDefaultCrosshair();
-    if (std::filesystem::exists(path)) {
-      if (!ReadJsonMessageFromFile(path, &crosshair)) {
-        Logger::get()->warn("Unable to parse crosshair json file for {}", name);
-        crosshair = GetDefaultCrosshair();
+    auto maybe_path = GetCrosshairPath(name);
+    if (maybe_path) {
+      std::error_code ec;
+      if (std::filesystem::exists(*maybe_path, ec) && !ec) {
+        if (!ReadJsonMessageFromFile(*maybe_path, &crosshair)) {
+          Logger::get()->warn("Unable to parse crosshair json file for {}", name);
+          crosshair = GetDefaultCrosshair();
+        }
       }
     }
 
@@ -242,15 +245,30 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   bool CrosshairExists(const std::string& name) override {
-    return std::filesystem::exists(GetCrosshairPath(name));
+    auto maybe_path = GetCrosshairPath(name);
+    if (!maybe_path) {
+      return false;
+    }
+    std::error_code ec;
+    return std::filesystem::exists(*maybe_path, ec) && !ec;
   }
 
   bool ThemeExists(const std::string& name) override {
-    return std::filesystem::exists(GetThemePath(name));
+    auto maybe_path = GetThemePath(name);
+    if (!maybe_path) {
+      return false;
+    }
+    std::error_code ec;
+    return std::filesystem::exists(*maybe_path, ec) && !ec;
   }
 
   bool SaveCrosshair(const std::string& name, const Crosshair& crosshair) override {
-    bool saved = WriteJsonMessageToFile(GetCrosshairPath(name), crosshair);
+    auto maybe_path = GetCrosshairPath(name);
+    if (!maybe_path) {
+      Logger::get()->warn("Refusing to save crosshair with invalid name \"{}\"", name);
+      return false;
+    }
+    bool saved = WriteJsonMessageToFile(*maybe_path, crosshair);
     if (saved) {
       crosshair_cache_[name] = crosshair;
     }
@@ -259,13 +277,25 @@ class SettingsManagerImpl : public SettingsManager {
 
   bool DeleteCrosshair(const std::string& name) override {
     crosshair_cache_.erase(name);
+    auto maybe_path = GetCrosshairPath(name);
+    if (!maybe_path) {
+      Logger::get()->warn("Refusing to delete crosshair with invalid name \"{}\"", name);
+      return false;
+    }
     std::error_code ec;
-    return std::filesystem::remove(GetCrosshairPath(name), ec);
+    return std::filesystem::remove(*maybe_path, ec);
   }
 
   void RenameCrosshair(const std::string& old_name, const std::string& new_name) override {
+    auto old_path = GetCrosshairPath(old_name);
+    auto new_path = GetCrosshairPath(new_name);
+    if (!old_path || !new_path) {
+      Logger::get()->warn(
+          "Refusing to rename crosshair with invalid name \"{}\" -> \"{}\"", old_name, new_name);
+      return;
+    }
     std::error_code ec;
-    std::filesystem::rename(GetCrosshairPath(old_name), GetCrosshairPath(new_name), ec);
+    std::filesystem::rename(*old_path, *new_path, ec);
     if (ec) {
       Logger::get()->warn(
           "Failed to rename crosshair {} to {}: {}", old_name, new_name, ec.message());
@@ -296,18 +326,24 @@ class SettingsManagerImpl : public SettingsManager {
       return it->second.theme;
     }
 
-    auto path = theme_dir_ / std::format("{}.json", theme_name);
-    if (std::filesystem::exists(path)) {
+    auto maybe_path = GetThemePath(theme_name);
+    if (!maybe_path) {
+      return GetDefaultTheme();
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(*maybe_path, ec) && !ec) {
       Theme theme;
-      if (ReadJsonMessageFromFile(path, &theme)) {
+      if (ReadJsonMessageFromFile(*maybe_path, &theme)) {
         if (!theme.has_health_bar()) {
           *theme.mutable_health_bar() = GetDefaultHealthBarAppearance();
         }
         ThemeCacheEntry entry;
         entry.theme = theme;
-        entry.file_path = path;
-        entry.last_modified_time = std::filesystem::last_write_time(path);
-        theme_cache_[theme_name] = entry;
+        entry.file_path = *maybe_path;
+        entry.last_modified_time = std::filesystem::last_write_time(*maybe_path, ec);
+        if (!ec) {
+          theme_cache_[theme_name] = entry;
+        }
         return theme;
       }
     }
@@ -324,7 +360,12 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   bool SaveTheme(const std::string& theme_name, const Theme& theme) override {
-    bool saved = WriteJsonMessageToFile(GetThemePath(theme_name), theme);
+    auto maybe_path = GetThemePath(theme_name);
+    if (!maybe_path) {
+      Logger::get()->warn("Refusing to save theme with invalid name \"{}\"", theme_name);
+      return false;
+    }
+    bool saved = WriteJsonMessageToFile(*maybe_path, theme);
     if (saved) {
       theme_cache_.erase(theme_name);
     }
@@ -333,13 +374,25 @@ class SettingsManagerImpl : public SettingsManager {
 
   bool DeleteTheme(const std::string& name) override {
     theme_cache_.erase(name);
+    auto maybe_path = GetThemePath(name);
+    if (!maybe_path) {
+      Logger::get()->warn("Refusing to delete theme with invalid name \"{}\"", name);
+      return false;
+    }
     std::error_code ec;
-    return std::filesystem::remove(GetThemePath(name), ec);
+    return std::filesystem::remove(*maybe_path, ec);
   }
 
   void RenameTheme(const std::string& old_name, const std::string& new_name) override {
+    auto old_path = GetThemePath(old_name);
+    auto new_path = GetThemePath(new_name);
+    if (!old_path || !new_path) {
+      Logger::get()->warn(
+          "Refusing to rename theme with invalid name \"{}\" -> \"{}\"", old_name, new_name);
+      return;
+    }
     std::error_code ec;
-    std::filesystem::rename(GetThemePath(old_name), GetThemePath(new_name), ec);
+    std::filesystem::rename(*old_path, *new_path, ec);
     if (ec) {
       Logger::get()->warn("Failed to rename theme {} to {}: {}", old_name, new_name, ec.message());
     }
@@ -502,12 +555,18 @@ class SettingsManagerImpl : public SettingsManager {
     }
   }
 
-  std::filesystem::path GetCrosshairPath(const std::string& name) {
-    return crosshair_dir_ / std::format("{}.json", name);
+  std::optional<std::filesystem::path> GetCrosshairPath(const std::string& name) {
+    if (!IsSafeFileName(name)) {
+      return std::nullopt;
+    }
+    return ResolveFileUnderDirectory(crosshair_dir_, std::format("{}.json", name));
   }
 
-  std::filesystem::path GetThemePath(const std::string& name) {
-    return theme_dir_ / std::format("{}.json", name);
+  std::optional<std::filesystem::path> GetThemePath(const std::string& name) {
+    if (!IsSafeFileName(name)) {
+      return std::nullopt;
+    }
+    return ResolveFileUnderDirectory(theme_dir_, std::format("{}.json", name));
   }
 
   std::filesystem::path settings_path_;

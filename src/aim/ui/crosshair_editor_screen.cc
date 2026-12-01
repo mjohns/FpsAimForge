@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 
+#include "absl/strings/ascii.h"
 #include "aim/common/files.h"
 #include "aim/common/imgui_ext.h"
 #include "aim/common/mat_icons.h"
@@ -149,8 +150,13 @@ class CrosshairEditorScreen : public UiScreen {
   }
 
   bool SaveCurrentCrosshair() {
+    absl::StripAsciiWhitespace(&current_crosshair_name_);
     if (current_crosshair_name_.empty()) {
       notification_popup_.NotifyOpen("Missing name");
+      return false;
+    }
+    if (!IsSafeFileName(current_crosshair_name_)) {
+      notification_popup_.NotifyOpen("Invalid crosshair name");
       return false;
     }
     bool crosshair_exists = app_.settings_manager().CrosshairExists(current_crosshair_name_);

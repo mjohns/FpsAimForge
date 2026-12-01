@@ -2,6 +2,8 @@
 
 #include "SDL3_mixer/SDL_mixer.h"
 #include "absl/algorithm/container.h"
+#include "aim/common/files.h"
+#include "aim/common/log.h"
 #include "glm/common.hpp"
 
 namespace aim {
@@ -17,8 +19,16 @@ constexpr const int kKillChannel = 4;
 std::unique_ptr<Sound> LoadSound(MIX_Mixer* mixer,
                                  const std::vector<std::filesystem::path>& sound_dirs,
                                  const std::string& name) {
+  if (!IsSafeFileName(name)) {
+    Logger::get()->warn("Refusing to load sound with invalid filename \"{}\"", name);
+    return {};
+  }
   for (const std::filesystem::path& dir : sound_dirs) {
-    auto loaded_sound = Sound::Load(mixer, dir / name);
+    auto sound_path = ResolveFileUnderDirectory(dir, name);
+    if (!sound_path) {
+      continue;
+    }
+    auto loaded_sound = Sound::Load(mixer, *sound_path);
     if (loaded_sound) {
       return loaded_sound;
     }

@@ -142,3 +142,35 @@ TEST(TexturesTest, LoadImageSurfaceLoadsValidPng) {
   std::error_code ec;
   std::filesystem::remove(valid_path, ec);
 }
+
+TEST(TexturesTest, TextureManagerRejectsPathTraversalAndInvalidNames) {
+  auto root = std::filesystem::temp_directory_path() / "fpsaimforge_texture_mgr_test";
+  auto tex_dir = root / "textures";
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+  std::filesystem::create_directories(tex_dir, ec);
+
+  // Put a valid PNG outside tex_dir.
+  const std::vector<uint8_t> kValid1x1Png = {
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+      0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+      0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+      0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
+      0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  };
+  WriteBytes(root / "outside.png", kValid1x1Png);
+
+  // Passing nullptr GPU device is safe here because invalid names are rejected before Texture
+  // construction.
+  TextureManager mgr({tex_dir}, nullptr);
+  EXPECT_EQ(mgr.GetTexture(""), nullptr);
+  EXPECT_EQ(mgr.GetTexture("."), nullptr);
+  EXPECT_EQ(mgr.GetTexture(".."), nullptr);
+  EXPECT_EQ(mgr.GetTexture("../outside.png"), nullptr);
+  EXPECT_EQ(mgr.GetTexture("..\\outside.png"), nullptr);
+  EXPECT_EQ(mgr.GetTexture((root / "outside.png").string()), nullptr);
+  EXPECT_EQ(mgr.GetTexture("\\\\attacker\\share\\evil.png"), nullptr);
+  EXPECT_EQ(mgr.GetTexture("bad*char?.png"), nullptr);
+
+  std::filesystem::remove_all(root, ec);
+}

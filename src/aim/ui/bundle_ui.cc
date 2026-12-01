@@ -44,12 +44,15 @@ class AddBundlePackDialog {
     absl::StripAsciiWhitespace(&bundle_pack_name_);
 
     bool name_taken = app_.bundle_manager().GetBundlePackInfo(bundle_pack_name_).has_value();
-    bool is_invalid = bundle_pack_name_.empty() || name_taken;
+    bool invalid_name = !bundle_pack_name_.empty() && !IsValidBundlePackName(bundle_pack_name_);
+    bool is_invalid = bundle_pack_name_.empty() || name_taken || invalid_name;
 
     if (is_invalid) {
       ImGui::BeginDisabled();
       if (name_taken) {
         ImGui::TextFmt("Bundle pack \"{}\" already exists", bundle_pack_name_);
+      } else if (invalid_name) {
+        ImGui::Text("Invalid bundle pack name");
       }
     }
 
@@ -199,8 +202,12 @@ class UpdateBundlePackInfoDialog {
 
  private:
   std::string Save() {
+    absl::StripAsciiWhitespace(info_.mutable_bundle_pack_name());
     if (info_.bundle_pack_name().empty()) {
       return "Missing name";
+    }
+    if (!IsValidBundlePackName(info_.bundle_pack_name())) {
+      return "Invalid bundle pack name";
     }
     if (!info_.source_url().empty() && !IsValidBrowserUrl(info_.source_url())) {
       return "URL must be a valid http:// or https:// URL";
@@ -213,12 +220,16 @@ class UpdateBundlePackInfoDialog {
         return std::format("Bundle pack \"{}\" already exists", info_.bundle_pack_name());
       }
       auto base_path = app_.file_system().GetUserDataPath("bundles");
-      auto source_file = base_path / (original_info_.bundle_pack_name() + ".pack.bin");
-      if (std::filesystem::exists(source_file)) {
-        std::error_code ec;
-        std::filesystem::rename(base_path / (original_info_.bundle_pack_name() + ".pack.bin"),
-                                base_path / (info_.bundle_pack_name() + ".pack.bin"),
-                                ec);
+      auto source_file = ResolveFileUnderDirectory(
+          base_path, original_info_.bundle_pack_name() + ".pack.bin");
+      auto target_file =
+          ResolveFileUnderDirectory(base_path, info_.bundle_pack_name() + ".pack.bin");
+      if (!target_file) {
+        return "Invalid bundle pack name";
+      }
+      std::error_code ec;
+      if (source_file && std::filesystem::exists(*source_file, ec) && !ec) {
+        std::filesystem::rename(*source_file, *target_file, ec);
         if (ec) {
           return "Failed to rename existing bundle file";
         }

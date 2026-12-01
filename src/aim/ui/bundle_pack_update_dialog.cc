@@ -54,11 +54,22 @@ class BundlePackUpdateDialogImpl : public BundlePackUpdateDialog {
     shown_updating_screen_count_ = 0;
     reloaded_bundles_ = false;
     items_ = items;
+    auto bundles_dir = app_.file_system().GetUserDataPath("bundles");
     for (const Item& item : items) {
-      auto file_path = app_.file_system().GetUserDataPath("bundles") /
-                       std::format("{}.pack.bin", item.bundle_pack_name);
+      if (!IsValidBundlePackName(item.bundle_pack_name)) {
+        Logger::get()->warn("Refusing to update bundle pack with invalid name \"{}\"",
+                            item.bundle_pack_name);
+        complete_packs_[item.bundle_pack_name] = false;
+        continue;
+      }
+      auto file_path =
+          ResolveFileUnderDirectory(bundles_dir, std::format("{}.pack.bin", item.bundle_pack_name));
+      if (!file_path) {
+        complete_packs_[item.bundle_pack_name] = false;
+        continue;
+      }
       update_futures_[item.bundle_pack_name] =
-          std::async(std::launch::async, UpdateBundlePackOnBackgroundThread, file_path, item.url);
+          std::async(std::launch::async, UpdateBundlePackOnBackgroundThread, *file_path, item.url);
     }
     popup_.Open();
   }

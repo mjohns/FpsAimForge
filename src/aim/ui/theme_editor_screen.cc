@@ -253,6 +253,10 @@ class ThemeEditor {
       *error_message = "Missing name";
       return false;
     }
+    if (!IsSafeFileName(current_theme_name_)) {
+      *error_message = "Invalid theme name";
+      return false;
+    }
     bool theme_exists = app_.settings_manager().ThemeExists(current_theme_name_);
     bool is_new_theme = !app_.settings_manager().ThemeExists(original_theme_name_);
     bool is_rename = !is_new_theme && current_theme_name_ != original_theme_name_;

@@ -5,6 +5,7 @@
 #include "SDL3/SDL_filesystem.h"
 #include "absl/flags/flag.h"
 #include "aim/common/files.h"
+#include "aim/common/log.h"
 
 ABSL_FLAG(std::string, af_user_path, "", "An explicit path to use for the user folder.");
 ABSL_FLAG(std::string, af_user_app_name, "FpsAimForge", "App name to use for the user folder.");
@@ -45,7 +46,12 @@ FileSystem::FileSystem(const std::filesystem::path& base_dir, const std::filesys
 }
 
 std::filesystem::path FileSystem::GetUserDataPath(const std::filesystem::path& file_name) {
-  return pref_dir_ / file_name;
+  auto resolved = ResolvePathUnderDirectory(pref_dir_, file_name);
+  if (!resolved) {
+    Logger::get()->warn("Rejected unsafe user data path: {}", file_name.string());
+    return {};
+  }
+  return *resolved;
 }
 
 std::filesystem::path FileSystem::GetUserDataPath() {
@@ -53,6 +59,11 @@ std::filesystem::path FileSystem::GetUserDataPath() {
 }
 
 std::filesystem::path FileSystem::GetBasePath(const std::filesystem::path& file_name) {
-  return base_dir_ / file_name;
+  auto resolved = ResolvePathUnderDirectory(base_dir_, file_name);
+  if (!resolved) {
+    Logger::get()->warn("Rejected unsafe base path: {}", file_name.string());
+    return {};
+  }
+  return *resolved;
 }
 }  // namespace aim

@@ -3,6 +3,7 @@
 #include <bit>
 #include <limits>
 
+#include "aim/common/files.h"
 #include "aim/common/log.h"
 #include "aim/graphics/image.h"
 
@@ -183,13 +184,23 @@ Texture* TextureManager::GetTexture(const std::string& name) {
     return it->second.get();
   }
 
+  if (!IsSafeFileName(name)) {
+    Logger::get()->warn("Refusing to load texture with invalid filename \"{}\"", name);
+    texture_cache_[name] = {};
+    return nullptr;
+  }
+
   // Need to load the texture
   for (auto& folder : texture_folders_) {
-    auto path = folder / name;
-    if (!std::filesystem::exists(path)) {
+    auto path = ResolveFileUnderDirectory(folder, name);
+    if (!path) {
       continue;
     }
-    auto texture = std::make_unique<Texture>(path, gpu_device_);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(*path, ec) || ec) {
+      continue;
+    }
+    auto texture = std::make_unique<Texture>(*path, gpu_device_);
     if (texture->is_loaded()) {
       Texture* result = texture.get();
       texture_cache_[name] = std::move(texture);

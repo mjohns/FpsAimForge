@@ -3,10 +3,24 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "google/protobuf/message.h"
 
 namespace aim {
+
+// Returns true if |name| is a single safe filename component with no path separators, traversal
+// segments, drive specifiers, control characters, or Windows-invalid/reserved names.
+bool IsSafeFileName(std::string_view name);
+
+// Resolves |relative_path| under |base_dir|, rejecting absolute/rooted paths, '..' traversal, or
+// any normalized result outside |base_dir|.
+std::optional<std::filesystem::path> ResolvePathUnderDirectory(
+    const std::filesystem::path& base_dir, const std::filesystem::path& relative_path);
+
+// Validates |filename| with IsSafeFileName() and resolves it directly under |base_dir|.
+std::optional<std::filesystem::path> ResolveFileUnderDirectory(
+    const std::filesystem::path& base_dir, std::string_view filename);
 
 std::optional<std::string> ReadFileContentAsString(const std::filesystem::path& path);
 

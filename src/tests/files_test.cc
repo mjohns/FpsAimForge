@@ -1,0 +1,173 @@
+#include "aim/common/files.h"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "aim/core/file_system.h"
+#include "aim/core/settings_manager.h"
+#include "gtest/gtest.h"
+
+using namespace aim;
+
+namespace {
+
+std::filesystem::path MakeUniqueTempDir(const std::string& prefix) {
+  auto dir = std::filesystem::temp_directory_path() / prefix;
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir, ec);
+  return dir;
+}
+
+}  // namespace
+
+TEST(FilesTest, IsSafeFileNameAcceptsNormalNames) {
+  EXPECT_TRUE(IsSafeFileName("Default"));
+  EXPECT_TRUE(IsSafeFileName("Dark Grid.png"));
+  EXPECT_TRUE(IsSafeFileName("apa-hit-2.ogg"));
+  EXPECT_TRUE(IsSafeFileName("Concrete Dark"));
+  EXPECT_TRUE(IsSafeFileName("My_Theme_v1.0"));
+  EXPECT_TRUE(IsSafeFileName("ascended_inner.png"));
+}
+
+TEST(FilesTest, IsSafeFileNameRejectsTraversalAndUnsafeNames) {
+  EXPECT_FALSE(IsSafeFileName(""));
+  EXPECT_FALSE(IsSafeFileName("."));
+  EXPECT_FALSE(IsSafeFileName(".."));
+  EXPECT_FALSE(IsSafeFileName("../secret"));
+  EXPECT_FALSE(IsSafeFileName("..\\secret"));
+  EXPECT_FALSE(IsSafeFileName("sub/file.json"));
+  EXPECT_FALSE(IsSafeFileName("sub\\file.json"));
+  EXPECT_FALSE(IsSafeFileName("/etc/passwd"));
+  EXPECT_FALSE(IsSafeFileName("C:\\Windows\\win.ini"));
+  EXPECT_FALSE(IsSafeFileName("C:relative"));
+  EXPECT_FALSE(IsSafeFileName("\\\\attacker\\share\\evil.png"));
+  EXPECT_FALSE(IsSafeFileName("bad*name.png"));
+  EXPECT_FALSE(IsSafeFileName("bad?name.png"));
+  EXPECT_FALSE(IsSafeFileName("bad\"name.png"));
+  EXPECT_FALSE(IsSafeFileName("bad<name>.png"));
+  EXPECT_FALSE(IsSafeFileName("bad|name.png"));
+  EXPECT_FALSE(IsSafeFileName("trailing."));
+  EXPECT_FALSE(IsSafeFileName("trailing "));
+  EXPECT_FALSE(IsSafeFileName("CON"));
+  EXPECT_FALSE(IsSafeFileName("nul.json"));
+  EXPECT_FALSE(IsSafeFileName("COM1"));
+  EXPECT_FALSE(IsSafeFileName("LPT9.txt"));
+  EXPECT_FALSE(IsSafeFileName("bad\nname"));
+  EXPECT_FALSE(IsSafeFileName(std::string("bad\0name", 8)));
+}
+
+TEST(FilesTest, ResolvePathUnderDirectory) {
+  auto base = MakeUniqueTempDir("fpsaimforge_resolve_path_test");
+  auto base_with_slash = base / "";
+
+  auto ok1 = ResolvePathUnderDirectory(base, "bundles/bundles.json");
+  ASSERT_TRUE(ok1.has_value());
+  EXPECT_EQ(*ok1, (base / "bundles" / "bundles.json").lexically_normal());
+
+  auto ok2 = ResolvePathUnderDirectory(base_with_slash, "db/aim.db");
+  ASSERT_TRUE(ok2.has_value());
+  EXPECT_EQ(*ok2, (base / "db" / "aim.db").lexically_normal());
+
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, ".").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "..").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "../escape.json").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "bundles/../../escape.json").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "/etc/passwd").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "C:\\Windows\\win.ini").has_value());
+  EXPECT_FALSE(ResolvePathUnderDirectory(base, "\\\\attacker\\share\\x.png").has_value());
+
+  std::error_code ec;
+  std::filesystem::remove_all(base, ec);
+}
+
+TEST(FilesTest, ResolveFileUnderDirectory) {
+  auto base = MakeUniqueTempDir("fpsaimforge_resolve_file_test");
+
+  auto ok = ResolveFileUnderDirectory(base, "Dark Grid.png");
+  ASSERT_TRUE(ok.has_value());
+  EXPECT_EQ(*ok, (base / "Dark Grid.png").lexically_normal());
+
+  EXPECT_FALSE(ResolveFileUnderDirectory(base, "sub/Dark Grid.png").has_value());
+  EXPECT_FALSE(ResolveFileUnderDirectory(base, "../escape.png").has_value());
+  EXPECT_FALSE(ResolveFileUnderDirectory(base, "C:\\escape.png").has_value());
+  EXPECT_FALSE(ResolveFileUnderDirectory(base, "\\\\attacker\\share\\x.png").has_value());
+
+  std::error_code ec;
+  std::filesystem::remove_all(base, ec);
+}
+
+TEST(FilesTest, FileSystemRejectsPathTraversal) {
+  auto root = MakeUniqueTempDir("fpsaimforge_fs_test");
+  FileSystem fs(root / "base", root / "user");
+
+  EXPECT_FALSE(fs.GetUserDataPath("bundles/bundles.json").empty());
+  EXPECT_FALSE(fs.GetBasePath("resources/themes").empty());
+
+  EXPECT_TRUE(fs.GetUserDataPath("../escape.json").empty());
+  EXPECT_TRUE(fs.GetUserDataPath("bundles/../../escape.json").empty());
+  EXPECT_TRUE(fs.GetUserDataPath("C:\\Windows\\win.ini").empty());
+  EXPECT_TRUE(fs.GetUserDataPath("\\\\attacker\\share\\file").empty());
+  EXPECT_TRUE(fs.GetBasePath("../escape.json").empty());
+  EXPECT_TRUE(fs.GetBasePath("/etc/passwd").empty());
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
+
+TEST(FilesTest, SettingsManagerRejectsThemeAndCrosshairTraversal) {
+  auto root = MakeUniqueTempDir("fpsaimforge_settings_traversal_test");
+  auto themes_dir = root / "themes";
+  auto textures_dir = root / "textures";
+  auto crosshairs_dir = root / "crosshairs";
+  CreateDirectories(themes_dir);
+  CreateDirectories(textures_dir);
+  CreateDirectories(crosshairs_dir);
+
+  // Place a sentinel JSON outside themes_dir / crosshairs_dir.
+  Theme sentinel_theme;
+  sentinel_theme.mutable_front_appearance()->mutable_texture()->set_texture_name("sentinel_secret");
+  auto outside_json = root / "outside.json";
+  ASSERT_TRUE(WriteJsonMessageToFile(outside_json, sentinel_theme));
+
+  // Place a crafted theme whose reference attempts directory traversal.
+  Theme evil_ref_theme;
+  evil_ref_theme.set_reference("../outside");
+  ASSERT_TRUE(WriteJsonMessageToFile(themes_dir / "EvilRef.json", evil_ref_theme));
+
+  auto mgr = CreateSettingsManager(
+      root / "settings.json", themes_dir, textures_dir, crosshairs_dir, nullptr, nullptr);
+
+  // Traversal lookups must not read outside.json.
+  EXPECT_FALSE(mgr->ThemeExists("../outside"));
+  EXPECT_FALSE(mgr->CrosshairExists("../outside"));
+  EXPECT_NE(mgr->GetTheme("../outside").front_appearance().texture().texture_name(),
+            "sentinel_secret");
+  EXPECT_NE(mgr->GetTheme("EvilRef").front_appearance().texture().texture_name(),
+            "sentinel_secret");
+
+  // Traversal saves, deletes, and renames must be rejected and leave outside.json untouched.
+  Theme overwritten;
+  overwritten.mutable_front_appearance()->mutable_texture()->set_texture_name("overwritten");
+  EXPECT_FALSE(mgr->SaveTheme("../outside", overwritten));
+  EXPECT_FALSE(mgr->DeleteTheme("../outside"));
+  mgr->RenameTheme("../outside", "Stolen");
+  EXPECT_FALSE(mgr->ThemeExists("Stolen"));
+
+  Crosshair crosshair;
+  EXPECT_FALSE(mgr->SaveCrosshair("../outside", crosshair));
+  EXPECT_FALSE(mgr->DeleteCrosshair("../outside"));
+  mgr->RenameCrosshair("../outside", "StolenCrosshair");
+  EXPECT_FALSE(mgr->CrosshairExists("StolenCrosshair"));
+
+  // Sentinel file must remain intact.
+  ASSERT_TRUE(std::filesystem::exists(outside_json));
+  Theme read_back;
+  ASSERT_TRUE(ReadJsonMessageFromFile(outside_json, &read_back));
+  EXPECT_EQ(read_back.front_appearance().texture().texture_name(), "sentinel_secret");
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}

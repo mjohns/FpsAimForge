@@ -18,6 +18,7 @@ set(TEST_SOURCES
   "times_test.cc"
   "util_test.cc"
   "collections_test.cc"
+  "files_test.cc"
   "http_test.cc"
   "system_test.cc"
 )

@@ -1,15 +1,134 @@
 #include "files.h"
 
+#include <array>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
+#include "absl/strings/match.h"
 #include "aim/common/log.h"
 #include "aim/common/system.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/util/json_util.h"
 
 namespace aim {
+namespace {
+
+bool IsWindowsReservedDeviceName(std::string_view stem) {
+  static constexpr std::array<std::string_view, 22> kReservedNames = {
+      "CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+      "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+  };
+  for (std::string_view reserved : kReservedNames) {
+    if (absl::EqualsIgnoreCase(stem, reserved)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& dir) {
+  std::filesystem::path norm = dir.lexically_normal();
+  while (!norm.empty() && !norm.has_filename() && norm != norm.root_path()) {
+    norm = norm.parent_path();
+  }
+  return norm;
+}
+
+}  // namespace
+
+bool IsSafeFileName(std::string_view name) {
+  if (name.empty() || name == "." || name == "..") {
+    return false;
+  }
+  if (name.back() == ' ' || name.back() == '.') {
+    return false;
+  }
+  for (unsigned char c : name) {
+    if (c < 0x20 || c == 0x7f) {
+      return false;
+    }
+    switch (c) {
+      case '/':
+      case '\\':
+      case ':':
+      case '*':
+      case '?':
+      case '"':
+      case '<':
+      case '>':
+      case '|':
+        return false;
+      default:
+        break;
+    }
+  }
+
+  // Reject Windows reserved device names (e.g. "CON", "NUL", "COM1.json").
+  size_t dot_pos = name.find('.');
+  std::string_view stem = (dot_pos == std::string_view::npos) ? name : name.substr(0, dot_pos);
+  if (IsWindowsReservedDeviceName(stem)) {
+    return false;
+  }
+
+  std::filesystem::path path(
+      std::u8string_view(reinterpret_cast<const char8_t*>(name.data()), name.size()));
+  if (path.is_absolute() || path.has_root_path() || path.has_root_name() ||
+      path.has_parent_path() || path.filename() != path) {
+    return false;
+  }
+  return true;
+}
+
+std::optional<std::filesystem::path> ResolvePathUnderDirectory(
+    const std::filesystem::path& base_dir, const std::filesystem::path& relative_path) {
+  if (base_dir.empty() || relative_path.empty()) {
+    return std::nullopt;
+  }
+  if (relative_path.is_absolute() || relative_path.has_root_path() ||
+      relative_path.has_root_name()) {
+    return std::nullopt;
+  }
+
+  for (const auto& part : relative_path) {
+    if (part == "..") {
+      return std::nullopt;
+    }
+    auto u8 = part.u8string();
+    for (char8_t ch : u8) {
+      unsigned char c = static_cast<unsigned char>(ch);
+      if (c < 0x20 || c == 0x7f || c == ':') {
+        return std::nullopt;
+      }
+    }
+  }
+
+  std::filesystem::path norm_base = NormalizeDirectoryPath(base_dir);
+  if (norm_base.empty()) {
+    return std::nullopt;
+  }
+
+  std::filesystem::path candidate = NormalizeDirectoryPath(norm_base / relative_path);
+  std::filesystem::path rel = candidate.lexically_relative(norm_base);
+  if (rel.empty() || rel == "." || rel.is_absolute()) {
+    return std::nullopt;
+  }
+  if (*rel.begin() == "..") {
+    return std::nullopt;
+  }
+  return candidate;
+}
+
+std::optional<std::filesystem::path> ResolveFileUnderDirectory(
+    const std::filesystem::path& base_dir, std::string_view filename) {
+  if (!IsSafeFileName(filename)) {
+    return std::nullopt;
+  }
+  std::filesystem::path rel_path(
+      std::u8string_view(reinterpret_cast<const char8_t*>(filename.data()), filename.size()));
+  return ResolvePathUnderDirectory(base_dir, rel_path);
+}
 
 std::optional<std::string> ReadFileContentAsString(const std::filesystem::path& path) {
   if (!std::filesystem::exists(path)) {

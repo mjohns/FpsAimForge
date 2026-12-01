@@ -30,11 +30,12 @@ void AddBundlesFromDirectory(
     std::unordered_map<std::string, std::filesystem::path>* bundle_path_map,
     std::unordered_map<std::string, std::filesystem::path>* bundle_pack_path_map,
     std::vector<std::string>* error_messages) {
-  if (!std::filesystem::exists(base_dir)) {
+  std::error_code ec;
+  if (!std::filesystem::exists(base_dir, ec) || ec) {
     return;
   }
 
-  for (const auto& entry : std::filesystem::directory_iterator(base_dir)) {
+  for (const auto& entry : std::filesystem::directory_iterator(base_dir, ec)) {
     std::string filename = entry.path().filename().string();
     if (filename.ends_with(kBundleFileNameSuffix)) {
       std::string bundle_name(absl::StripSuffix(filename, kBundleFileNameSuffix));
@@ -46,7 +47,11 @@ void AddBundlesFromDirectory(
     }
     if (filename.ends_with(kBundlePackFileNameSuffix)) {
       std::string bundle_pack_name(absl::StripSuffix(filename, kBundlePackFileNameSuffix));
-      (*bundle_pack_path_map)[bundle_pack_name] = entry.path();
+      if (IsValidBundlePackName(bundle_pack_name)) {
+        (*bundle_pack_path_map)[bundle_pack_name] = entry.path();
+      } else {
+        error_messages->push_back(std::format("Invalid bundle pack name \"{}\"", bundle_pack_name));
+      }
     }
   }
 }
@@ -88,6 +93,11 @@ std::unordered_map<std::string, BundlePack> LoadBundlePackFiles(
     if (it != info_map.end()) {
       it->second.clear_bundle_names();
       for (const auto& bundle : pack.items()) {
+        if (!IsValidBundleName(bundle.name())) {
+          Logger::get()->warn(
+              "Skipping invalid bundle name \"{}\" in pack \"{}\"", bundle.name(), pack_name);
+          continue;
+        }
         *it->second.add_bundle_names() = bundle.name();
       }
     }
@@ -103,6 +113,11 @@ std::unordered_map<std::string, BundleFile> GetBundlesFromPacks(
   std::unordered_map<std::string, BundleFile> result;
   for (const auto& entry : pack_map) {
     for (const auto& bundle : entry.second.items()) {
+      if (!IsValidBundleName(bundle.name())) {
+        Logger::get()->warn(
+            "Skipping invalid bundle name \"{}\" in pack \"{}\"", bundle.name(), entry.first);
+        continue;
+      }
       auto it = bundle_info_map.find(bundle.name());
       auto& details = loaded_bundle_details_map[bundle.name()];
       details.bundle_packs.push_back(entry.first);
@@ -166,12 +181,26 @@ class BundleManagerImpl : public BundleManager {
     }
 
     for (const auto& bundle_info : bundle_info_file.bundles()) {
+      if (!IsValidBundleName(bundle_info.bundle_name())) {
+        Logger::get()->warn("Skipping invalid bundle name in bundles.json: \"{}\"",
+                            bundle_info.bundle_name());
+        error_messages.push_back(
+            std::format("Invalid bundle name \"{}\"", bundle_info.bundle_name()));
+        continue;
+      }
       bundle_info_map_[bundle_info.bundle_name()] = bundle_info;
       if (bundle_info.bundle_name() == kUserBundleName) {
         bundle_info_map_[bundle_info.bundle_name()].clear_readonly();
       }
     }
     for (const auto& bundle_pack_info : bundle_info_file.bundle_packs()) {
+      if (!IsValidBundlePackName(bundle_pack_info.bundle_pack_name())) {
+        Logger::get()->warn("Skipping invalid bundle pack name in bundles.json: \"{}\"",
+                            bundle_pack_info.bundle_pack_name());
+        error_messages.push_back(
+            std::format("Invalid bundle pack name \"{}\"", bundle_pack_info.bundle_pack_name()));
+        continue;
+      }
       bundle_pack_info_map_[bundle_pack_info.bundle_pack_name()] = bundle_pack_info;
     }
     BundlePackInfo& default_pack_info = bundle_pack_info_map_[kDefaultBundlePackName];
@@ -264,6 +293,14 @@ class BundleManagerImpl : public BundleManager {
   }
 
   bool SaveBundle(const std::string& bundle_name) override {
+    if (!IsValidBundleName(bundle_name)) {
+      Logger::get()->warn("Refusing to save bundle with invalid name \"{}\"", bundle_name);
+      return false;
+    }
+    auto bundle_path = GetMutableBundleFilePath(bundle_name);
+    if (!bundle_path) {
+      return false;
+    }
     auto existing_bundle_info = GetBundleInfo(bundle_name);
     if (existing_bundle_info) {
       bool is_readonly = existing_bundle_info->readonly();
@@ -280,11 +317,21 @@ class BundleManagerImpl : public BundleManager {
     playlist_manager_->AddPlaylistsForBundle(bundle_name, &bundle_file);
     scenario_manager_->AddScenariosForBundle(bundle_name, &bundle_file);
     guide_manager_->AddGuidesForBundle(bundle_name, &bundle_file);
-    return WriteJsonMessageToFile(GetMutableBundleFilePath(bundle_name), bundle_file);
+    return WriteJsonMessageToFile(*bundle_path, bundle_file);
   }
 
   bool CopyBundle(const std::string& source_bundle_name,
                   const std::string& target_bundle_name) override {
+    if (!IsValidBundleName(source_bundle_name) || !IsValidBundleName(target_bundle_name)) {
+      Logger::get()->warn("Refusing to copy bundle with invalid name \"{}\" -> \"{}\"",
+                          source_bundle_name,
+                          target_bundle_name);
+      return false;
+    }
+    auto target_path = GetMutableBundleFilePath(target_bundle_name);
+    if (!target_path) {
+      return false;
+    }
     std::string source_bundle_prefix = source_bundle_name + " ";
     std::string target_bundle_prefix = target_bundle_name + " ";
 
@@ -337,7 +384,7 @@ class BundleManagerImpl : public BundleManager {
       }
     }
 
-    bool saved = WriteJsonMessageToFile(GetMutableBundleFilePath(target_bundle_name), bundle_file);
+    bool saved = WriteJsonMessageToFile(*target_path, bundle_file);
     if (saved) {
       LoadBundlesFromDisk();
     }
@@ -417,6 +464,11 @@ class BundleManagerImpl : public BundleManager {
 
   void UpdateBundlePackInfo(const BundlePackInfo& original_info,
                             const std::string& remove_old_pack_name) override {
+    if (!IsValidBundlePackName(original_info.bundle_pack_name())) {
+      Logger::get()->warn("Refusing to save bundle pack with invalid name \"{}\"",
+                          original_info.bundle_pack_name());
+      return;
+    }
     if (!remove_old_pack_name.empty()) {
       bundle_pack_info_map_.erase(remove_old_pack_name);
     }
@@ -426,9 +478,18 @@ class BundleManagerImpl : public BundleManager {
   }
 
   void DeleteBundlePack(const std::string& pack_name) override {
+    if (!IsValidBundlePackName(pack_name)) {
+      Logger::get()->warn("Refusing to delete bundle pack with invalid name \"{}\"", pack_name);
+      return;
+    }
+    auto pack_path =
+        ResolveFileUnderDirectory(fs_->GetUserDataPath("bundles"), pack_name + ".pack.bin");
+    if (!pack_path) {
+      return;
+    }
     bundle_pack_info_map_.erase(pack_name);
     std::error_code ec;
-    std::filesystem::remove(fs_->GetUserDataPath("bundles") / (pack_name + ".pack.bin"), ec);
+    std::filesystem::remove(*pack_path, ec);
     SaveBundlesJsonFile();
     LoadBundlesFromDisk();
   }
@@ -438,8 +499,16 @@ class BundleManagerImpl : public BundleManager {
   }
 
   void DeleteBundle(const std::string& bundle_name) override {
+    if (!IsValidBundleName(bundle_name)) {
+      Logger::get()->warn("Refusing to delete bundle with invalid name \"{}\"", bundle_name);
+      return;
+    }
+    auto bundle_path = GetMutableBundleFilePath(bundle_name);
+    if (!bundle_path) {
+      return;
+    }
     bundle_info_map_.erase(bundle_name);
-    MoveFileToTrash(GetMutableBundleFilePath(bundle_name));
+    MoveFileToTrash(*bundle_path);
     SaveBundlesJsonFile();
     LoadBundlesFromDisk();
   }
@@ -499,8 +568,12 @@ class BundleManagerImpl : public BundleManager {
   }
 
  private:
-  std::filesystem::path GetMutableBundleFilePath(const std::string& bundle_name) {
-    return fs_->GetUserDataPath("bundles") / (bundle_name + kBundleFileNameSuffix);
+  std::optional<std::filesystem::path> GetMutableBundleFilePath(const std::string& bundle_name) {
+    if (!IsValidBundleName(bundle_name)) {
+      return std::nullopt;
+    }
+    return ResolveFileUnderDirectory(fs_->GetUserDataPath("bundles"),
+                                     bundle_name + kBundleFileNameSuffix);
   }
 
   // Saves the bundle metadata file containing info about the bundles avaialable.
@@ -546,7 +619,11 @@ bool IsValidBundleName(const std::string& bundle_name) {
       return false;
     }
   }
-  return true;
+  return IsSafeFileName(bundle_name);
+}
+
+bool IsValidBundlePackName(const std::string& pack_name) {
+  return IsSafeFileName(pack_name);
 }
 
 std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_content) {
@@ -577,9 +654,16 @@ std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_conten
     if (!filename.ends_with(kBundleFileNameSuffix)) {
       continue;
     }
-    // Strip off path portion
-    filename = std::filesystem::path(filename).filename().string();
+    // Strip off any path portion (handle both POSIX '/' and Windows '\' separators).
+    size_t last_sep = filename.find_last_of("/\\");
+    if (last_sep != std::string::npos) {
+      filename = filename.substr(last_sep + 1);
+    }
     std::string bundle_name(absl::StripSuffix(filename, kBundleFileNameSuffix));
+    if (!IsValidBundleName(bundle_name) || bundle_name == kUserBundleName) {
+      Logger::get()->warn("Skipping invalid bundle name from zip: \"{}\"", bundle_name);
+      continue;
+    }
     bool inserted = added_bundles.insert(bundle_name).second;
     if (!inserted) {
       // Skip duplicates.

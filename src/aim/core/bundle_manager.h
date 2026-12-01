@@ -60,6 +60,7 @@ std::unique_ptr<BundleManager> CreateBundleManager(FileSystem* fs,
                                                    GuideManager* guide_manager);
 
 bool IsValidBundleName(const std::string& bundle_name);
+bool IsValidBundlePackName(const std::string& pack_name);
 
 std::shared_ptr<BundlePack> ConvertZipToBundlePack(const std::string& zip_content);
 
