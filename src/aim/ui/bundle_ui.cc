@@ -202,6 +202,9 @@ class UpdateBundlePackInfoDialog {
     if (info_.bundle_pack_name().empty()) {
       return "Missing name";
     }
+    if (!info_.source_url().empty() && !IsValidBrowserUrl(info_.source_url())) {
+      return "URL must be a valid http:// or https:// URL";
+    }
 
     bool name_changed = original_info_.bundle_pack_name() != info_.bundle_pack_name();
     if (name_changed) {
@@ -351,10 +354,18 @@ class BundleUiComponentImpl : public BundleUiComponent {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - open_icon_right_size);
     ImGui::InputText("##UrlInput", info.mutable_source_url(), ImGuiInputTextFlags_ReadOnly);
     ImGui::SameLine();
+    bool valid_url = IsValidBrowserUrl(info.source_url());
+    if (!valid_url) {
+      ImGui::BeginDisabled();
+    }
     if (ImGui::IconButton(icons::kOpenInNew)) {
       OpenUrlInBrowser(info.source_url());
     }
-    ImGui::HelpTooltip("Open url in browser");
+    if (!valid_url) {
+      ImGui::EndDisabled();
+    } else {
+      ImGui::HelpTooltip("Open url in browser");
+    }
 
     std::string repo_name = GetGithubRepoNameFromUrl(info.source_url());
     if (!repo_name.empty()) {

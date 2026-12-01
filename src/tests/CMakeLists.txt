@@ -19,6 +19,7 @@ set(TEST_SOURCES
   "util_test.cc"
   "collections_test.cc"
   "http_test.cc"
+  "system_test.cc"
 )
 
 # Add the test executable
