@@ -16,12 +16,47 @@ namespace aim {
 namespace {
 const ImVec4 kTopThresholdColor(0.9, 0.2, 0.4, 0.9);
 const ImVec4 kMidThresholdColor(0.4, 0.4, 0.5, 0.7);
+const ImVec4 kMovingAverageColor(0.35, 0.58, 0.44, 0.7);
+//const ImVec4 kBrightGreen(0.35, 0.8, 0.5, 0.9);
 }  // namespace
+
+std::vector<double> ComputeRollingAverageScores(std::span<const StatsDbRow> all_stats,
+                                                int max_to_show,
+                                                int window_size) {
+  if (all_stats.empty() || max_to_show <= 0 || window_size <= 0) {
+    return {};
+  }
+
+  int total = static_cast<int>(all_stats.size());
+  int num_shown = std::min(total, max_to_show);
+  int start_index = total - num_shown;
+  int first_needed = std::max(0, start_index - window_size + 1);
+
+  std::vector<double> averages;
+  averages.reserve(num_shown);
+
+  double window_sum = 0.0;
+  int window_start = first_needed;
+  for (int i = first_needed; i < total; ++i) {
+    window_sum += all_stats[i].score;
+    while (i - window_start + 1 > window_size) {
+      window_sum -= all_stats[window_start].score;
+      ++window_start;
+    }
+    if (i >= start_index) {
+      int count = i - window_start + 1;
+      averages.push_back(window_sum / count);
+    }
+  }
+
+  return averages;
+}
 
 void DrawHistoryPlot(const std::string& id,
                      const StatsDetails& details,
                      int max_to_show,
-                     double score_target) {
+                     double score_target,
+                     int moving_average_window) {
   ImGui::IdGuard cid(id);
   if (details.scores.size() < 2) {
     return;
@@ -46,12 +81,22 @@ void DrawHistoryPlot(const std::string& id,
     stats = stats.subspan(stats.size() - max_to_show, max_to_show);
   }
 
+  int start_index = static_cast<int>(details.all_stats.size() - stats.size());
+  std::vector<double> rolling_averages;
+  if (moving_average_window > 1) {
+    rolling_averages =
+        ComputeRollingAverageScores(details.all_stats, max_to_show, moving_average_window);
+  }
+
   double high_score =
       std::max<double>(details.previous_high_score_stats.score, details.stats.score);
   float min_score = high_score + 1;
   for (const auto& row : stats) {
     float score = row.score;
     min_score = std::min(score, min_score);
+  }
+  for (double avg_score : rolling_averages) {
+    min_score = std::min(static_cast<float>(avg_score), min_score);
   }
 
   auto axis_flags =
@@ -93,6 +138,20 @@ void DrawHistoryPlot(const std::string& id,
   spec.LineWeight = IMPLOT_AUTO;
   ImPlot::PlotScatterG("ScorePoint", point_getter, &plot_data, stats.size(), spec);
 
+  bool show_avg = kIsDebugBuild && rolling_averages.size() >= 10;
+  bool show_avg_hover = false;
+  if (show_avg) {
+    ImPlotSpec avg_spec;
+    avg_spec.LineColor = kMovingAverageColor;
+    avg_spec.LineWeight = 2.0f;
+    ImPlot::PlotLine("MovingAverage",
+                     rolling_averages.data(),
+                     static_cast<int>(rolling_averages.size()),
+                     1.0,
+                     1.0,
+                     avg_spec);
+  }
+
   if (ImPlot::IsPlotHovered()) {
     ImPlotPoint mouse_pos = ImPlot::GetPlotMousePos(ImAxis_X1, ImAxis_Y1);
 
@@ -102,6 +161,9 @@ void DrawHistoryPlot(const std::string& id,
       float x_val = closest_index + 1;
       const auto& row = stats[closest_index];
       float score = row.score;
+      bool has_avg = show_avg && IsValidIndex(rolling_averages, closest_index);
+      float avg_score = has_avg ? static_cast<float>(rolling_averages[closest_index]) : 0.0f;
+      int avg_count = std::min(start_index + closest_index + 1, moving_average_window);
 
       float vertical_distance = abs(score - mouse_pos.y) / score;
 
@@ -114,6 +176,10 @@ void DrawHistoryPlot(const std::string& id,
               "{} (-{}%)", MaybeIntToString(score, 2), MaybeIntToString(diff_percent * 100, 1));
         } else {
           ImGui::TextFmt("{} (High)", MaybeIntToString(score, 2));
+        }
+
+        if (has_avg) {
+          ImGui::TextFmt("Rolling avg: {}", MaybeIntToString(avg_score, 2));
         }
 
         std::string time_ago =
@@ -131,6 +197,19 @@ void DrawHistoryPlot(const std::string& id,
         spec.MarkerLineColor = ImVec4(1, 0, 0, 1);
         spec.LineWeight = IMPLOT_AUTO;
         ImPlot::PlotScatter("MouseDot", &x_val, &score, 1, spec);
+      } else if (show_avg_hover && has_avg &&
+                 ImPlot::IsPointNearMouse(mouse_pos, x_val, avg_score, 15)) {
+        ImGui::BeginTooltip();
+        ImGui::TextFmt("Last {} avg: {}", avg_count, MaybeIntToString(avg_score, 2));
+        ImGui::EndTooltip();
+
+        ImPlotSpec avg_dot_spec;
+        avg_dot_spec.Marker = ImPlotMarker_Circle;
+        avg_dot_spec.MarkerSize = 4.0f;
+        avg_dot_spec.MarkerFillColor = kMovingAverageColor;
+        avg_dot_spec.MarkerLineColor = kMovingAverageColor;
+        avg_dot_spec.LineWeight = IMPLOT_AUTO;
+        ImPlot::PlotScatter("MovingAverageDot", &x_val, &avg_score, 1, avg_dot_spec);
       } else {
         // See if it is near one of the drag lines and show the tooltip if so.
         ImPlotPoint threshold = ImPlot::GetPlotDistanceFromPixels(10);

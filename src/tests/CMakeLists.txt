@@ -10,6 +10,7 @@ set(TEST_SOURCES
   "name_util_test.cc"
   "playlist_manager_test.cc"
   "guide_manager_test.cc"
+  "history_plot_test.cc"
   "scenario_manager_test.cc"
   "textures_test.cc"
   "times_test.cc"
