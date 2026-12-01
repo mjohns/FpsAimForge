@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,6 +13,7 @@
 namespace aim {
 
 int GetMaxMipLevels(int width, int height);
+std::optional<Uint32> ComputeRgbaTextureByteSize(int width, int height);
 
 class Texture {
  public:

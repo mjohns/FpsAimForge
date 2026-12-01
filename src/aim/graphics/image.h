@@ -1,10 +1,18 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 
 namespace aim {
+
+inline constexpr size_t kMaxImageFileSizeBytes = 32ULL * 1024ULL * 1024ULL;
+inline constexpr uint32_t kMaxImageDimension = 16384;
+inline constexpr uint64_t kMaxImagePixelCount = 8192ULL * 8192ULL;
+
+bool IsValidImageDimensions(uint64_t width, uint64_t height);
 
 SDL_Surface* LoadImageSurface(const std::filesystem::path& path);
 

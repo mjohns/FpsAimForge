@@ -1,11 +1,28 @@
 #include "textures.h"
 
 #include <bit>
+#include <limits>
 
 #include "aim/common/log.h"
 #include "aim/graphics/image.h"
 
 namespace aim {
+
+std::optional<Uint32> ComputeRgbaTextureByteSize(int width, int height) {
+  if (width <= 0 || height <= 0) {
+    return std::nullopt;
+  }
+  const uint64_t w = static_cast<uint64_t>(width);
+  const uint64_t h = static_cast<uint64_t>(height);
+  if (!IsValidImageDimensions(w, h)) {
+    return std::nullopt;
+  }
+  const uint64_t bytes = w * h * 4ULL;
+  if (bytes > std::numeric_limits<Uint32>::max()) {
+    return std::nullopt;
+  }
+  return static_cast<Uint32>(bytes);
+}
 
 Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu_device_(device) {
   Image image(path);
@@ -14,8 +31,30 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
     return;
   }
 
+  std::optional<Uint32> maybe_transfer_size =
+      ComputeRgbaTextureByteSize(image.width(), image.height());
+  if (!maybe_transfer_size) {
+    Logger::get()->error("Texture image {} has unsupported dimensions: {}x{}",
+                         path.string(),
+                         image.width(),
+                         image.height());
+    return;
+  }
+  const Uint32 transfer_size = *maybe_transfer_size;
+
   SDL_Surface* image_surface = SDL_ConvertSurface(image.surface(), SDL_PIXELFORMAT_ABGR8888);
-  if (image_surface == nullptr || image_surface->format != SDL_PIXELFORMAT_ABGR8888) {
+  if (image_surface == nullptr || image_surface->format != SDL_PIXELFORMAT_ABGR8888 ||
+      image_surface->pixels == nullptr || image_surface->w != image.width() ||
+      image_surface->h != image.height()) {
+    SDL_DestroySurface(image_surface);
+    return;
+  }
+
+  const size_t row_bytes = static_cast<size_t>(image.width()) * 4;
+  if (image_surface->pitch < 0 || static_cast<size_t>(image_surface->pitch) < row_bytes) {
+    Logger::get()->error("Invalid surface pitch {} for texture {}",
+                         image_surface->pitch,
+                         path.string());
     SDL_DestroySurface(image_surface);
     return;
   }
@@ -57,8 +96,7 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
 
   SDL_GPUTransferBufferCreateInfo transfer_create_info{};
   transfer_create_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  size_t size = static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 4;
-  transfer_create_info.size = static_cast<Uint32>(size);
+  transfer_create_info.size = transfer_size;
 
   SDL_GPUTransferBuffer* transfer_buffer =
       SDL_CreateGPUTransferBuffer(device, &transfer_create_info);
@@ -77,7 +115,17 @@ Texture::Texture(const std::filesystem::path& path, SDL_GPUDevice* device) : gpu
     SDL_DestroySurface(image_surface);
     return;
   }
-  SDL_memcpy(texture_transfer_ptr, image_surface->pixels, size);
+  if (static_cast<size_t>(image_surface->pitch) == row_bytes) {
+    SDL_memcpy(texture_transfer_ptr, image_surface->pixels, transfer_size);
+  } else {
+    const Uint8* src_pixels = static_cast<const Uint8*>(image_surface->pixels);
+    const size_t src_pitch = static_cast<size_t>(image_surface->pitch);
+    for (int row = 0; row < image.height(); ++row) {
+      SDL_memcpy(texture_transfer_ptr + static_cast<size_t>(row) * row_bytes,
+                 src_pixels + static_cast<size_t>(row) * src_pitch,
+                 row_bytes);
+    }
+  }
   SDL_UnmapGPUTransferBuffer(device, transfer_buffer);
 
   // Upload the transfer data to the GPU resources
