@@ -357,7 +357,6 @@ void BaseScenario::HandlePokeInstantHits(UpdateStateData* data) {
     stats_.num_shots++;
     stats_.num_kills++;
     PlaySound(SoundType::CLICK_KILL);
-    data->force_render = true;
 
     auto hit_target_id = *maybe_hit_target_id;
     AddNewTarget(hit_target_id);
@@ -399,7 +398,6 @@ void BaseScenario::HandlePokeHits(UpdateStateData* data) {
     stats_.num_shots++;
     stats_.num_kills++;
     PlaySound(SoundType::CLICK_KILL);
-    data->force_render = true;
 
     auto hit_target_id = *maybe_hit_target_id;
     AddNewTarget(hit_target_id);
@@ -523,7 +521,6 @@ void BaseScenario::HandleClickHits(UpdateStateData* data) {
 
   if (is_kill) {
     stats_.num_kills++;
-    data->force_render = true;
     auto hit_target_id = *maybe_hit_target_id;
     AddNewTarget(hit_target_id);
     PlaySound(SoundType::CLICK_KILL);

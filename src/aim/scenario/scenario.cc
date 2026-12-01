@@ -716,9 +716,8 @@ void Scenario::OnRunningTick() {
   num_state_updates_++;
   current_times_.update_end = timer_.GetElapsedMicros();
 
-  // Render if forced or if the last render was over ~1ms ago.
-  bool do_render = update_data_.force_render ||
-                   timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
+  // Render if enough time has elapsed since the last render.
+  bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
   if (!do_render) {
     current_times_.render.start = 0;
     current_times_.render.end = 0;
