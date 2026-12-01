@@ -1,8 +1,10 @@
 #include "shapes.h"
 
+#include <array>
 #include <cmath>
 
 #include "aim/common/geometry.h"
+#include "glm/geometric.hpp"
 #include "glm/gtc/constants.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/mat4x4.hpp"
@@ -11,49 +13,26 @@
 namespace aim {
 namespace {
 
-void PushFloats(std::vector<float>* list,
-                const glm::vec3& v1,
-                const glm::vec3& v2,
-                const glm::vec3& v3) {
-  list->push_back(v1.x);
-  list->push_back(v1.y);
-  list->push_back(v1.z);
-
-  list->push_back(v2.x);
-  list->push_back(v2.y);
-  list->push_back(v2.z);
-
-  list->push_back(v3.x);
-  list->push_back(v3.y);
-  list->push_back(v3.z);
-}
-
-std::vector<float> GenerateSphereVertices(std::vector<float>&& vertices, int num_subdivisions) {
-  if (num_subdivisions <= 0) {
-    return std::move(vertices);
+// Symmetric spherical linear interpolation between unit vectors a and b at fraction k / n.
+// Exact symmetry under (a, b, k) <-> (b, a, n - k) keeps shared icosahedron edges watertight.
+glm::vec3 SlerpUnit(const glm::vec3& a, const glm::vec3& b, int k, int n) {
+  if (k <= 0) {
+    return a;
   }
-  std::vector<float> new_vertices;
-  new_vertices.reserve(vertices.size() * 4);
-  for (int j = 0; j < vertices.size() / 9; ++j) {
-    int i = j * 9;
-    glm::vec3 v1(vertices[i], vertices[i + 1], vertices[i + 2]);
-    glm::vec3 v2(vertices[i + 3], vertices[i + 4], vertices[i + 5]);
-    glm::vec3 v3(vertices[i + 6], vertices[i + 7], vertices[i + 8]);
-
-    glm::vec v1_2 = glm::normalize(v1 + ((v2 - v1) * 0.5f));
-    glm::vec v2_3 = glm::normalize(v2 + ((v3 - v2) * 0.5f));
-    glm::vec v3_1 = glm::normalize(v3 + ((v1 - v3) * 0.5f));
-
-    PushFloats(&new_vertices, v1_2, v2, v2_3);
-    PushFloats(&new_vertices, v1, v1_2, v3_1);
-    PushFloats(&new_vertices, v3, v3_1, v2_3);
-    PushFloats(&new_vertices, v2_3, v3_1, v1_2);
+  if (k >= n) {
+    return b;
   }
-  return GenerateSphereVertices(std::move(new_vertices), num_subdivisions - 1);
-}
-
-void PushFloats(std::vector<float>* list, const std::vector<glm::vec3>& p, int i1, int i2, int i3) {
-  PushFloats(list, p[i1], p[i2], p[i3]);
+  float t = static_cast<float>(k) / static_cast<float>(n);
+  float u = static_cast<float>(n - k) / static_cast<float>(n);
+  float dot = glm::clamp(glm::dot(a, b), -1.0f, 1.0f);
+  float omega = std::acos(dot);
+  float sin_omega = std::sin(omega);
+  if (sin_omega < 1e-5f) {
+    return glm::normalize(u * a + t * b);
+  }
+  float wa = std::sin(u * omega) / sin_omega;
+  float wb = std::sin(t * omega) / sin_omega;
+  return glm::normalize(wa * a + wb * b);
 }
 
 // Recursively triangulates a convex CCW arc [start, end] on an N-vertex circle (wrapping end == N
@@ -78,56 +57,78 @@ void TriangulateCircleArc(int start,
 
 }  // namespace
 
-std::vector<float> GenerateSphereVertices(int num_subdivisions) {
-  float t = (1.0 + sqrt(5.0)) / 2.0;
+std::vector<glm::vec3> GenerateSphereVertices(int frequency) {
+  std::vector<glm::vec3> vertices;
+  if (frequency < 1) {
+    return vertices;
+  }
 
-  // Define the 12 vertices of an icosahedron
-  std::vector<glm::vec3> p = {
-      glm::normalize(glm::vec3(-1, t, 0)),
-      glm::normalize(glm::vec3(1, t, 0)),
-      glm::normalize(glm::vec3(-1, -t, 0)),
-      glm::normalize(glm::vec3(1, -t, 0)),
-      glm::normalize(glm::vec3(0, -1, t)),
-      glm::normalize(glm::vec3(0, 1, t)),
-      glm::normalize(glm::vec3(0, -1, -t)),
-      glm::normalize(glm::vec3(0, 1, -t)),
-      glm::normalize(glm::vec3(t, 0, -1)),
-      glm::normalize(glm::vec3(t, 0, 1)),
-      glm::normalize(glm::vec3(-t, 0, -1)),
-      glm::normalize(glm::vec3(-t, 0, 1)),
+  const float t = (1.0f + std::sqrt(5.0f)) / 2.0f;
+
+  // Define the 12 vertices of an icosahedron.
+  const std::array<glm::vec3, 12> p = {
+      glm::normalize(glm::vec3(-1.0f, t, 0.0f)),
+      glm::normalize(glm::vec3(1.0f, t, 0.0f)),
+      glm::normalize(glm::vec3(-1.0f, -t, 0.0f)),
+      glm::normalize(glm::vec3(1.0f, -t, 0.0f)),
+      glm::normalize(glm::vec3(0.0f, -1.0f, t)),
+      glm::normalize(glm::vec3(0.0f, 1.0f, t)),
+      glm::normalize(glm::vec3(0.0f, -1.0f, -t)),
+      glm::normalize(glm::vec3(0.0f, 1.0f, -t)),
+      glm::normalize(glm::vec3(t, 0.0f, -1.0f)),
+      glm::normalize(glm::vec3(t, 0.0f, 1.0f)),
+      glm::normalize(glm::vec3(-t, 0.0f, -1.0f)),
+      glm::normalize(glm::vec3(-t, 0.0f, 1.0f)),
   };
 
-  /*
-  std::vector<float> vertices = {
-      -100, 0, -100,
-      100, 0, -100,
-      0, 0, 100,
-  };
+  constexpr std::array<std::array<int, 3>, 20> kFaces = {{
+      {0, 11, 5},  {0, 5, 1},   {0, 1, 7},   {0, 7, 10},  {0, 10, 11},
+      {1, 5, 9},   {5, 11, 4},  {11, 10, 2}, {10, 7, 6},  {7, 1, 8},
+      {3, 9, 4},   {3, 4, 2},   {3, 2, 6},   {3, 6, 8},   {3, 8, 9},
+      {4, 9, 5},   {2, 4, 11},  {6, 2, 10},  {8, 6, 7},   {9, 8, 1},
+  }};
+
+  vertices.reserve(static_cast<size_t>(kFaces.size()) * frequency * frequency * 3);
+
+  std::vector<glm::vec3> row_prev;
+  std::vector<glm::vec3> row_curr;
+  row_prev.reserve(frequency + 1);
+  row_curr.reserve(frequency + 1);
+
+  for (const auto& face : kFaces) {
+    const glm::vec3& v0 = p[face[0]];
+    const glm::vec3& v1 = p[face[1]];
+    const glm::vec3& v2 = p[face[2]];
+
+    row_prev.clear();
+    row_prev.push_back(v0);
+
+    for (int r = 1; r <= frequency; ++r) {
+      glm::vec3 left = SlerpUnit(v0, v1, r, frequency);
+      glm::vec3 right = SlerpUnit(v0, v2, r, frequency);
+
+      row_curr.clear();
+      for (int c = 0; c <= r; ++c) {
+        row_curr.push_back(SlerpUnit(left, right, c, r));
+      }
+
+      for (int c = 0; c < r; ++c) {
+        vertices.push_back(row_prev[c]);
+        vertices.push_back(row_curr[c]);
+        vertices.push_back(row_curr[c + 1]);
+
+        if (c + 1 < r) {
+          vertices.push_back(row_prev[c]);
+          vertices.push_back(row_curr[c + 1]);
+          vertices.push_back(row_prev[c + 1]);
+        }
+      }
+
+      row_prev.swap(row_curr);
+    }
+  }
+
   return vertices;
-  */
-  std::vector<float> vertices;
-  PushFloats(&vertices, p, 0, 11, 5);
-  PushFloats(&vertices, p, 0, 5, 1);
-  PushFloats(&vertices, p, 0, 1, 7);
-  PushFloats(&vertices, p, 0, 7, 10);
-  PushFloats(&vertices, p, 0, 10, 11);
-  PushFloats(&vertices, p, 1, 5, 9);
-  PushFloats(&vertices, p, 5, 11, 4);
-  PushFloats(&vertices, p, 11, 10, 2);
-  PushFloats(&vertices, p, 10, 7, 6);
-  PushFloats(&vertices, p, 7, 1, 8);
-  PushFloats(&vertices, p, 3, 9, 4);
-  PushFloats(&vertices, p, 3, 4, 2);
-  PushFloats(&vertices, p, 3, 2, 6);
-  PushFloats(&vertices, p, 3, 6, 8);
-  PushFloats(&vertices, p, 3, 8, 9);
-  PushFloats(&vertices, p, 4, 9, 5);
-  PushFloats(&vertices, p, 2, 4, 11);
-  PushFloats(&vertices, p, 6, 2, 10);
-  PushFloats(&vertices, p, 8, 6, 7);
-  PushFloats(&vertices, p, 9, 8, 1);
-
-  return GenerateSphereVertices(std::move(vertices), num_subdivisions);
 }
 
 void PushFloats(std::vector<float>* list,

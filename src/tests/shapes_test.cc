@@ -105,5 +105,66 @@ TEST(ShapesTest, GenerateCircleVerticesProducesValidManifoldWindingAndArea) {
   }
 }
 
+TEST(ShapesTest, GenerateSphereVerticesHandlesDegenerateFrequency) {
+  for (int f : {-1, 0}) {
+    EXPECT_TRUE(GenerateSphereVertices(f).empty());
+  }
+}
+
+TEST(ShapesTest, GenerateSphereVerticesProducesWatertightOutwardGeodesicSphere) {
+  for (int freq : {1, 2, 3, 5, 6}) {
+    std::vector<glm::vec3> vertices = GenerateSphereVertices(freq);
+    const size_t expected_triangles = static_cast<size_t>(20) * freq * freq;
+    ASSERT_EQ(vertices.size(), expected_triangles * 3);
+
+    // Deduplicate vertices by position to verify watertight edge matching across all 20 faces.
+    std::vector<glm::vec3> unique_vertices;
+    auto get_or_add_vertex = [&](const glm::vec3& v) -> int {
+      for (size_t i = 0; i < unique_vertices.size(); ++i) {
+        if (glm::length(unique_vertices[i] - v) < 1e-5f) {
+          return static_cast<int>(i);
+        }
+      }
+      unique_vertices.push_back(v);
+      return static_cast<int>(unique_vertices.size() - 1);
+    };
+
+    std::map<std::pair<int, int>, int> directed_edge_counts;
+    for (size_t t = 0; t < vertices.size(); t += 3) {
+      const glm::vec3& v0 = vertices[t];
+      const glm::vec3& v1 = vertices[t + 1];
+      const glm::vec3& v2 = vertices[t + 2];
+
+      for (const glm::vec3& v : {v0, v1, v2}) {
+        EXPECT_NEAR(glm::length(v), 1.0f, 1e-5f);
+      }
+
+      // Every triangle must have outward-facing CCW winding.
+      glm::vec3 cross = glm::cross(v1 - v0, v2 - v0);
+      glm::vec3 centroid = (v0 + v1 + v2) / 3.0f;
+      EXPECT_GT(glm::dot(cross, centroid), 0.0f);
+
+      int i0 = get_or_add_vertex(v0);
+      int i1 = get_or_add_vertex(v1);
+      int i2 = get_or_add_vertex(v2);
+
+      directed_edge_counts[{i0, i1}]++;
+      directed_edge_counts[{i1, i2}]++;
+      directed_edge_counts[{i2, i0}]++;
+    }
+
+    // Euler's formula for a frequency-N geodesic icosphere: V = 10*N^2 + 2.
+    EXPECT_EQ(unique_vertices.size(), static_cast<size_t>(10) * freq * freq + 2);
+
+    // Closed manifold: every directed edge appears once and has an opposite twin edge.
+    for (const auto& [edge, count] : directed_edge_counts) {
+      EXPECT_EQ(count, 1);
+      auto twin_it = directed_edge_counts.find({edge.second, edge.first});
+      ASSERT_NE(twin_it, directed_edge_counts.end());
+      EXPECT_EQ(twin_it->second, 1);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace aim

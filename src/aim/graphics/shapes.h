@@ -6,7 +6,7 @@
 
 namespace aim {
 
-std::vector<float> GenerateSphereVertices(int num_subdivisions);
+std::vector<glm::vec3> GenerateSphereVertices(int frequency);
 std::vector<glm::vec3> GenerateCircleVertices(int num_segments);
 
 struct VertexAndTexCoord {

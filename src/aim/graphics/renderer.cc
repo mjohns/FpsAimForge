@@ -16,6 +16,7 @@ namespace aim {
 namespace {
 
 constexpr const int kQuadNumVertices = 6;
+constexpr const int kSphereFrequency = 6;
 constexpr const int kCircleNumSegments = 64;
 constexpr const float kMaxDistance = 1500.0f;
 constexpr const u32 kMaxSolidColorInstances = 1500;
@@ -786,8 +787,8 @@ class RendererImpl : public Renderer {
       const std::vector<VertexAndTexCoord>& quad_vertices,
       const std::vector<VertexAndTexCoord>& cylinder_wall_vertices,
       SDL_GPUCopyPass* copy_pass) {
-    std::vector<float> sphere_vertices = GenerateSphereVertices(3);
-    num_sphere_vertices_ = sphere_vertices.size() / 3;
+    std::vector<glm::vec3> sphere_vertices = GenerateSphereVertices(kSphereFrequency);
+    num_sphere_vertices_ = sphere_vertices.size();
 
     std::vector<glm::vec3> cylinder_vertices = GenerateCylinderVertices(100);
     num_cylinder_vertices_ = cylinder_vertices.size();
@@ -795,10 +796,16 @@ class RendererImpl : public Renderer {
     auto circle_vertices = GenerateCircleVertices(kCircleNumSegments);
     num_circle_vertices_ = circle_vertices.size();
 
-    std::vector<float> packed_data = sphere_vertices;
-    packed_data.reserve(sphere_vertices.size() + (quad_vertices.size() * 3) +
-                        (circle_vertices.size() * 3) + (cylinder_vertices.size() * 3) +
-                        (cylinder_wall_vertices.size() * 3));
+    std::vector<float> packed_data;
+    packed_data.reserve((sphere_vertices.size() + quad_vertices.size() + circle_vertices.size() +
+                         cylinder_vertices.size() + cylinder_wall_vertices.size()) *
+                        3);
+
+    for (const glm::vec3& v : sphere_vertices) {
+      packed_data.push_back(v.x);
+      packed_data.push_back(v.y);
+      packed_data.push_back(v.z);
+    }
 
     for (const VertexAndTexCoord& vt : quad_vertices) {
       packed_data.push_back(vt.vertex.x);
