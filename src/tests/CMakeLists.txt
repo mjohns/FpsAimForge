@@ -6,6 +6,7 @@ set(TEST_SOURCES
   "bundle_functional_test.cc"
   "draw_data_test.cc"
   "geometry_test.cc"
+  "shapes_test.cc"
   "search_test.cc"
   "lazy_cache_test.cc"
   "name_util_test.cc"

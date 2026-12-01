@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "aim/common/geometry.h"
+#include "glm/gtc/constants.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/mat4x4.hpp"
 #include "glm/vec3.hpp"
@@ -53,6 +54,26 @@ std::vector<float> GenerateSphereVertices(std::vector<float>&& vertices, int num
 
 void PushFloats(std::vector<float>* list, const std::vector<glm::vec3>& p, int i1, int i2, int i3) {
   PushFloats(list, p[i1], p[i2], p[i3]);
+}
+
+// Recursively triangulates a convex CCW arc [start, end] on an N-vertex circle (wrapping end == N
+// to 0). Emits the largest chord triangles first and subdivides depth-first to eliminate the
+// center-hub singularity and minimize total interior edge length (2x2 pixel-quad overdraw).
+void TriangulateCircleArc(int start,
+                          int end,
+                          const std::vector<glm::vec3>& perimeter,
+                          std::vector<glm::vec3>* vertices) {
+  if (end - start <= 1) {
+    return;
+  }
+  const int num_segments = static_cast<int>(perimeter.size());
+  int mid = start + (end - start) / 2;
+  vertices->push_back(perimeter[start]);
+  vertices->push_back(perimeter[mid]);
+  vertices->push_back(perimeter[end % num_segments]);
+
+  TriangulateCircleArc(start, mid, perimeter, vertices);
+  TriangulateCircleArc(mid, end, perimeter, vertices);
 }
 
 }  // namespace
@@ -254,23 +275,24 @@ std::vector<VertexAndTexCoord> GenerateQuadVertices() {
 }
 
 std::vector<glm::vec3> GenerateCircleVertices(int num_segments) {
-  float degrees_per_segment = 360.0f / num_segments;
-
   std::vector<glm::vec3> vertices;
-  vertices.reserve(num_segments * 3);
-
-  glm::vec2 prev(1, 0);
-  for (int i = 0; i < num_segments; ++i) {
-    vertices.push_back(glm::vec3(prev.x, 0, prev.y));
-
-    glm::vec2 next = RotateDegrees(prev, degrees_per_segment);
-    vertices.push_back(glm::vec3(next.x, 0, next.y));
-
-    // Center
-    vertices.push_back(glm::vec3(0, 0, 0));
-
-    prev = next;
+  if (num_segments < 3) {
+    return vertices;
   }
+
+  std::vector<glm::vec3> perimeter;
+  perimeter.reserve(num_segments);
+  const float radians_per_segment = glm::two_pi<float>() / static_cast<float>(num_segments);
+  for (int i = 0; i < num_segments; ++i) {
+    float angle = radians_per_segment * static_cast<float>(i);
+    perimeter.emplace_back(std::cos(angle), 0.0f, std::sin(angle));
+  }
+
+  vertices.reserve(static_cast<size_t>(num_segments - 2) * 3);
+  int half = num_segments / 2;
+  TriangulateCircleArc(0, half, perimeter, &vertices);
+  TriangulateCircleArc(half, num_segments, perimeter, &vertices);
+
   return vertices;
 }
 

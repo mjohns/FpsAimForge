@@ -16,6 +16,7 @@ namespace aim {
 namespace {
 
 constexpr const int kQuadNumVertices = 6;
+constexpr const int kCircleNumSegments = 64;
 constexpr const float kMaxDistance = 1500.0f;
 constexpr const u32 kMaxSolidColorInstances = 1500;
 
@@ -791,7 +792,7 @@ class RendererImpl : public Renderer {
     std::vector<glm::vec3> cylinder_vertices = GenerateCylinderVertices(100);
     num_cylinder_vertices_ = cylinder_vertices.size();
 
-    auto circle_vertices = GenerateCircleVertices(200);
+    auto circle_vertices = GenerateCircleVertices(kCircleNumSegments);
     num_circle_vertices_ = circle_vertices.size();
 
     std::vector<float> packed_data = sphere_vertices;
