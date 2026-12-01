@@ -129,6 +129,33 @@ TEST_F(AimDbTest, GetScenarioNamesWithPrefix) {
                   "Scenario Foo", "Scenario Foo L1", "Scenario Foo L2", "Scenario Foo L2 25cm"));
 }
 
+TEST_F(AimDbTest, GetNamesWithPrefixEscapesLikeWildcards) {
+  db_->GetScenarioId("AF_1 Static");
+  db_->GetScenarioId("AF_1 Static L1");
+  db_->GetScenarioId("AFX1 Static");
+  db_->GetScenarioId("AF 50% Faster");
+  db_->GetScenarioId("AF 500 Faster");
+  db_->GetScenarioId("AF\\Backslash");
+  db_->GetScenarioId("AFBackslash");
+
+  // '_' must match literal '_' only, not 'X'.
+  EXPECT_THAT(db_->GetScenarioNamesWithPrefix("AF_1"),
+              UnorderedElementsAre("AF_1 Static", "AF_1 Static L1"));
+  // '%' must match literal '%' only, not '0'.
+  EXPECT_THAT(db_->GetScenarioNamesWithPrefix("AF 50%"), UnorderedElementsAre("AF 50% Faster"));
+  // '\' escape character must match literal '\'.
+  EXPECT_THAT(db_->GetScenarioNamesWithPrefix("AF\\"), UnorderedElementsAre("AF\\Backslash"));
+
+  // Playlists and guides must also escape wildcards.
+  db_->GetPlaylistId("P_1 Main");
+  db_->GetPlaylistId("PX1 Main");
+  EXPECT_THAT(db_->GetPlaylistNamesWithPrefix("P_1"), UnorderedElementsAre("P_1 Main"));
+
+  db_->GetGuideId("G%1 Intro");
+  db_->GetGuideId("G991 Intro");
+  EXPECT_THAT(db_->GetGuideNamesWithPrefix("G%1"), UnorderedElementsAre("G%1 Intro"));
+}
+
 TEST_F(AimDbTest, GetScenarioNamesWithPrefixAndStats) {
   db_->GetScenarioId("Scenario Foo");
   i64 id1 = db_->GetScenarioId("Scenario Foo L1");

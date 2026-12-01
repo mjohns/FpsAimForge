@@ -110,23 +110,23 @@ SELECT ScenarioName FROM Scenarios where ScenarioId = ?;
 
 const char* kGetScenarioNamesWithPrefixSql = R"AIMS(
 SELECT ScenarioName FROM Scenarios
-WHERE ScenarioName LIKE ?;
+WHERE ScenarioName LIKE ? ESCAPE '\';
 )AIMS";
 
 const char* kGetScenarioNamesWithPrefixAndStatsSql = R"AIMS(
 SELECT s.ScenarioName FROM Scenarios s
-WHERE s.ScenarioName LIKE ?
+WHERE s.ScenarioName LIKE ? ESCAPE '\'
   AND EXISTS(SELECT 1 FROM Stats st WHERE st.ScenarioId = s.ScenarioId);
 )AIMS";
 
 const char* kGetPlaylistNamesWithPrefixSql = R"AIMS(
 SELECT PlaylistName FROM Playlists
-WHERE PlaylistName LIKE ?;
+WHERE PlaylistName LIKE ? ESCAPE '\';
 )AIMS";
 
 const char* kGetGuideNamesWithPrefixSql = R"AIMS(
 SELECT GuideName FROM Guides
-WHERE GuideName LIKE ?;
+WHERE GuideName LIKE ? ESCAPE '\';
 )AIMS";
 
 const char* kGetScenarioSettingsSql = R"AIMS(
@@ -586,6 +586,19 @@ class AimDbImpl : public AimDb {
     return GetNamesWithPrefix(prefix, kGetPlaylistNamesWithPrefixSql);
   }
 
+  static std::string EscapeSqlLikePrefix(std::string_view prefix) {
+    std::string escaped;
+    escaped.reserve(prefix.size() + 1);
+    for (char c : prefix) {
+      if (c == '\\' || c == '%' || c == '_') {
+        escaped.push_back('\\');
+      }
+      escaped.push_back(c);
+    }
+    escaped.push_back('%');
+    return escaped;
+  }
+
   std::vector<std::string> GetNamesWithPrefix(const std::string& prefix, const char* sql) {
     sqlite3_stmt* stmt;
 
@@ -595,12 +608,12 @@ class AimDbImpl : public AimDb {
       return {};
     }
 
-    std::string like_value = std::format("{}%", prefix);
+    std::string like_value = EscapeSqlLikePrefix(prefix);
     BindString(stmt, 1, like_value);
 
     std::vector<std::string> names;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-      names.push_back(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+      names.push_back(GetColumnString(stmt, 0));
     }
 
     sqlite3_finalize(stmt);
