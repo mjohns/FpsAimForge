@@ -4,6 +4,7 @@ set(TEST_SOURCES
   "aim_db_test.cc"
   "backup_test.cc"
   "bundle_functional_test.cc"
+  "draw_data_test.cc"
   "geometry_test.cc"
   "search_test.cc"
   "lazy_cache_test.cc"

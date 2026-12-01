@@ -1,6 +1,7 @@
 #include "draw_data.h"
 
 #include <cassert>
+#include <cmath>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 #include "absl/algorithm/container.h"
@@ -12,50 +13,75 @@
 #include "aim/graphics/textures.h"
 #include "aim/proto/settings.pb.h"
 #include "aim/proto/theme.pb.h"
+#include "glm/geometric.hpp"
 #include "glm/gtc/matrix_transform.hpp"  // IWYU pragma: keep
 #include "glm/mat4x4.hpp"                // IWYU pragma: keep
-                                         //
-#define GLM_ENABLE_EXPERIMENTAL
-#include "glm/gtx/vector_angle.hpp"
 
 namespace aim {
 namespace {
 
 constexpr const float kMaxDistance = 1500.0f;
 constexpr const float kCenterSphereSizeMultiplier = 0.2f;
+constexpr const float kMinBillboardLenSq = 1e-6f;
 
-glm::mat4 RotateBasicShapeTowardsCamera(const LookAtInfo& look_at,
-                                        const glm::vec3& position,
-                                        const glm::mat4& transform,
-                                        bool rotate_z) {
-  if (look_at.position == position) {
-    return transform;
+// Right-handed orthonormal basis for flat shapes defined in the local X-Z plane facing -Y.
+struct BillboardBasis {
+  glm::vec3 right;
+  glm::vec3 forward;
+  glm::vec3 up;
+
+  glm::mat4 ToModelMatrix(const glm::vec3& position, float width, float height) const {
+    return glm::mat4(glm::vec4(right * width, 0.0f),
+                     glm::vec4(forward, 0.0f),
+                     glm::vec4(up * height, 0.0f),
+                     glm::vec4(position, 1.0f));
   }
-  glm::vec3 to_camera = look_at.position - position;
-  if (!rotate_z) {
-    to_camera.z = 0;
+};
+
+glm::vec3 NormalizeOrDefaultUp(const glm::vec3& v) {
+  float len_sq = glm::dot(v, v);
+  if (len_sq <= kMinBillboardLenSq) {
+    return glm::vec3(0.0f, 0.0f, 1.0f);
   }
-  // The quad/circle types are defined in the x/z plane facing in the negative y direction.
-  if (glm::length(to_camera) < 0.001) {
-    return transform;
+  return v * glm::inversesqrt(len_sq);
+}
+
+// Returns a unit vector perpendicular to unit vector `axis`.
+glm::vec3 MakePerpendicular(const glm::vec3& axis) {
+  glm::vec3 ref =
+      std::abs(axis.z) < 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, -1.0f, 0.0f);
+  return glm::normalize(glm::cross(axis, ref));
+}
+
+// Builds a spherical billboard basis whose front face (-forward) points at camera_position.
+BillboardBasis MakeSphericalBillboardBasis(const glm::vec3& position,
+                                           const glm::vec3& camera_position) {
+  glm::vec3 to_camera = camera_position - position;
+  float len_sq = glm::dot(to_camera, to_camera);
+  if (len_sq < kMinBillboardLenSq) {
+    return {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
   }
-  to_camera = glm::normalize(to_camera);
-  glm::vec3 front(0, -1, 0);
-  float dot = glm::clamp(glm::dot(front, to_camera), -1.0f, 1.0f);
-  if (dot > 1.0f - 1e-6f) {
-    return transform;
+  glm::vec3 forward = -to_camera * glm::inversesqrt(len_sq);
+  glm::vec3 right = MakePerpendicular(forward);
+  glm::vec3 up = glm::cross(right, forward);
+  return {right, forward, up};
+}
+
+// Builds an axial billboard basis with local +Z locked to `axis` and front face (-forward) facing
+// camera_position.
+BillboardBasis MakeAxialBillboardBasis(const glm::vec3& position,
+                                       const glm::vec3& camera_position,
+                                       const glm::vec3& axis) {
+  glm::vec3 up = NormalizeOrDefaultUp(axis);
+  glm::vec3 right = glm::cross(up, camera_position - position);
+  float right_len_sq = glm::dot(right, right);
+  if (right_len_sq < kMinBillboardLenSq) {
+    right = MakePerpendicular(up);
+  } else {
+    right *= glm::inversesqrt(right_len_sq);
   }
-  if (dot < -1.0f + 1e-6f) {
-    return glm::rotate(transform, glm::pi<float>(), glm::vec3(0, 0, 1));
-  }
-  glm::vec3 cross = glm::cross(front, to_camera);
-  float cross_len = glm::length(cross);
-  if (cross_len <= 1e-6f) {
-    return transform;
-  }
-  glm::vec3 rotate_axis = cross / cross_len;
-  float angle = glm::orientedAngle(front, to_camera, rotate_axis);
-  return glm::rotate(transform, angle, rotate_axis);
+  glm::vec3 forward = glm::cross(up, right);
+  return {right, forward, up};
 }
 
 glm::vec3 Lerp(const glm::vec3& a, const glm::vec3& b, float mix_percent) {
@@ -415,7 +441,7 @@ class DrawDataBuilder {
       if (target.is_pill && target.height >= (target.radius * 2.0f)) {
         Cylinder c;
         c.radius = target.radius;
-        c.up = target.pill_up;
+        c.up = NormalizeOrDefaultUp(target.pill_up);
         c.height = target.height - (target.radius * 2);
         c.position = target.position;
 
@@ -563,53 +589,47 @@ class DrawDataBuilder {
 
     float height = width * 0.18;
 
-    float height_above_target = height * 0.35;
-    glm::vec3 up = glm::vec3(0, 0, 1);
-    glm::vec3 health_bar_center = position + up * (height_above_target + radius + (height / 2.0f));
+    float height_above_target = height * 0.35f;
+    glm::vec3 up(0.0f, 0.0f, 1.0f);
+    glm::vec3 health_bar_center = position + up * (height_above_target + radius + (height * 0.5f));
+    BillboardBasis basis = MakeAxialBillboardBasis(health_bar_center, look_at.position, up);
 
-    glm::mat4 transform(1.0f);
-    transform = glm::translate(transform, health_bar_center);
-
-    transform = RotateBasicShapeTowardsCamera(look_at, position, transform, /*rotate_z=*/false);
-
-    transform = glm::scale(transform, glm::vec3(width, 1, height));
-
-    if (health_percent >= 1) {
+    if (health_percent >= 1.0f) {
       // All health
       draw_data->solid_quads.emplace_back();
       SolidColorInstanceData& data = draw_data->solid_quads.back();
-      data.transform = view_projection * transform;
+      data.transform = view_projection * basis.ToModelMatrix(health_bar_center, width, height);
       data.color = health_color;
       return;
     }
 
-    if (health_percent <= 0) {
+    if (health_percent <= 0.0f) {
       // All background
       draw_data->solid_quads.emplace_back();
       SolidColorInstanceData& data = draw_data->solid_quads.back();
-      data.transform = view_projection * transform;
+      data.transform = view_projection * basis.ToModelMatrix(health_bar_center, width, height);
       data.color = health_background_color;
       return;
     }
 
     {
-      glm::mat4 health_transform =
-          glm::translate(transform, glm::vec3((health_percent - 1) * 0.5f, 0.0f, 0.0f));
-      health_transform = glm::scale(health_transform, glm::vec3(health_percent, 1, 1));
+      glm::vec3 health_center =
+          health_bar_center + basis.right * ((health_percent - 1.0f) * 0.5f * width);
       draw_data->solid_quads.emplace_back();
       SolidColorInstanceData& data = draw_data->solid_quads.back();
-      data.transform = view_projection * health_transform;
+      data.transform =
+          view_projection * basis.ToModelMatrix(health_center, width * health_percent, height);
       data.color = health_color;
     }
 
     {
-      glm::mat4 background_transform =
-          glm::translate(transform, glm::vec3(health_percent * 0.5f, 0.0f, 0.0f));
-      background_transform =
-          glm::scale(background_transform, glm::vec3((1 - health_percent), 1, 1));
+      glm::vec3 background_center =
+          health_bar_center + basis.right * (health_percent * 0.5f * width);
       draw_data->solid_quads.emplace_back();
       SolidColorInstanceData& data = draw_data->solid_quads.back();
-      data.transform = view_projection * background_transform;
+      data.transform =
+          view_projection *
+          basis.ToModelMatrix(background_center, width * (1.0f - health_percent), height);
       data.color = health_background_color;
     }
   }
@@ -637,22 +657,9 @@ class DrawDataBuilder {
     draw_data->solid_circles.emplace_back();
     SolidColorInstanceData& data = draw_data->solid_circles.back();
 
-    glm::mat4 model(1.0f);
-    model = glm::translate(model, position);
-    model = RotateBasicShapeTowardsCamera(look_at, position, model, /*rotate_z=*/true);
-    model = glm::scale(model, glm::vec3(radius, 1.0, radius));
-
-    data.transform = view_projection * model;
+    BillboardBasis basis = MakeSphericalBillboardBasis(position, look_at.position);
+    data.transform = view_projection * basis.ToModelMatrix(position, radius, radius);
     data.color = glm::vec4(color, 1.0f);
-  }
-
-  void MaybeRotatePillUp(const Cylinder& c, glm::mat4* model) {
-    if (c.up != glm::vec3(0, 0, 1) && c.up != glm::vec3(0, 0, -1)) {
-    glm::vec3 up = glm::vec3(0, 0, 1);
-      glm::vec3 rotate_axis = glm::normalize(glm::cross(up, c.up));
-      float angle = glm::acos(glm::dot(up, c.up));
-      *model = glm::rotate(*model, angle, rotate_axis);
-    }
   }
 
   void AddDrawCylinder(const glm::mat4& view_projection,
@@ -662,10 +669,13 @@ class DrawDataBuilder {
     draw_data->solid_cylinders.emplace_back();
     SolidColorInstanceData& data = draw_data->solid_cylinders.back();
 
-    glm::mat4 model(1.0f);
-    model = glm::translate(model, c.position);
-    MaybeRotatePillUp(c, &model);
-    model = glm::scale(model, glm::vec3(c.radius, c.radius, c.height));
+    glm::vec3 up = NormalizeOrDefaultUp(c.up);
+    glm::vec3 right = MakePerpendicular(up);
+    glm::vec3 forward = glm::cross(up, right);
+    glm::mat4 model(glm::vec4(right * c.radius, 0.0f),
+                    glm::vec4(forward * c.radius, 0.0f),
+                    glm::vec4(up * c.height, 0.0f),
+                    glm::vec4(c.position, 1.0f));
 
     data.transform = view_projection * model;
     data.color = glm::vec4(color, 1.0f);
@@ -679,13 +689,8 @@ class DrawDataBuilder {
     draw_data->solid_quads.emplace_back();
     SolidColorInstanceData& data = draw_data->solid_quads.back();
 
-    glm::mat4 model(1.0f);
-    model = glm::translate(model, c.position);
-    MaybeRotatePillUp(c, &model);
-    model = RotateBasicShapeTowardsCamera(look_at, c.position, model, /*rotate_z=*/false);
-    model = glm::scale(model, glm::vec3(c.radius * 2, 1.0, c.height));
-
-    data.transform = view_projection * model;
+    BillboardBasis basis = MakeAxialBillboardBasis(c.position, look_at.position, c.up);
+    data.transform = view_projection * basis.ToModelMatrix(c.position, c.radius * 2.0f, c.height);
     data.color = glm::vec4(color, 1.0f);
   }
 
@@ -698,17 +703,11 @@ class DrawDataBuilder {
     SolidColorInstanceData& data = draw_data->solid_quads.back();
 
     // Draw a quad on the outside of the cylinder.
-
-    glm::mat4 model(1.0f);
-    model = glm::translate(model, c.position);
-    MaybeRotatePillUp(c, &model);
-    model = RotateBasicShapeTowardsCamera(look_at, c.position, model, /*rotate_z=*/false);
-    // Translate to outside
-    model = glm::translate(model, glm::vec3(0, -1.0f * (c.radius + 0.05), 0));
-    model =
-        glm::scale(model, glm::vec3(c.radius * 2.0f * kCenterSphereSizeMultiplier, 1.0, c.height));
-
-    data.transform = view_projection * model;
+    BillboardBasis basis = MakeAxialBillboardBasis(c.position, look_at.position, c.up);
+    glm::vec3 front_position = c.position - basis.forward * (c.radius + 0.05f);
+    data.transform = view_projection *
+                     basis.ToModelMatrix(
+                         front_position, c.radius * 2.0f * kCenterSphereSizeMultiplier, c.height);
     data.color = glm::vec4(color, 1.0f);
   }
 
