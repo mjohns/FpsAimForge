@@ -47,7 +47,7 @@ void BaseScenario::Initialize() {
 void BaseScenario::UpdateState(UpdateStateData* data) {
   auto shot_type = GetShotType();
   float now_seconds = timer_.GetElapsedSeconds();
-  std::vector<u16> targets_to_remove;
+  std::unordered_set<u16> targets_to_remove;
 
   // Ghost bounds.
   float ghost_border_percent = def_.target_def().ghost_border_percent();
@@ -103,8 +103,9 @@ void BaseScenario::UpdateState(UpdateStateData* data) {
   if (def_.target_def().remove_target_after_seconds() > 0) {
     for (const Target& target : target_manager_.GetTargets()) {
       if (target.ShouldDraw() && target.remove_after_time_seconds < timer_.GetElapsedSeconds()) {
-        targets_to_remove.push_back(target.id);
-        PlaySound(SoundType::TARGET_EXPIRED);
+        if (targets_to_remove.insert(target.id).second) {
+          PlaySound(SoundType::TARGET_EXPIRED);
+        }
       }
     }
   }
@@ -127,8 +128,9 @@ void BaseScenario::UpdateState(UpdateStateData* data) {
         }
       } else {
         if (delta_seconds >= (g.grow_time_seconds + g.time_at_final_size_seconds)) {
-          targets_to_remove.push_back(target.id);
-          PlaySound(SoundType::TARGET_EXPIRED);
+          if (targets_to_remove.insert(target.id).second) {
+            PlaySound(SoundType::TARGET_EXPIRED);
+          }
         }
       }
     }
