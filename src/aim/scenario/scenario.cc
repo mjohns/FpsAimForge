@@ -698,10 +698,9 @@ void Scenario::OnRunningTick() {
   i64 snapshot_elapsed_ns = now_ns - last_fps_snapshot_time_ns_;
   constexpr i64 kSnapshotDeltaNanos = SecondsToMicros(0.5) * 1000;
   constexpr i64 kInitialSnapshotDeltaNanos = SecondsToMicros(0.1) * 1000;
-  bool should_update_snapshot =
-      snapshot_elapsed_ns >= kSnapshotDeltaNanos ||
-      (fps_ == 0 && rendered_frames_since_snapshot_ > 0 &&
-       snapshot_elapsed_ns >= kInitialSnapshotDeltaNanos);
+  bool should_update_snapshot = snapshot_elapsed_ns >= kSnapshotDeltaNanos ||
+                                (fps_ == 0 && rendered_frames_since_snapshot_ > 0 &&
+                                 snapshot_elapsed_ns >= kInitialSnapshotDeltaNanos);
   if (should_update_snapshot) {
     float elapsed_seconds = timer_.GetElapsedSeconds();
     if (elapsed_seconds > 0) {

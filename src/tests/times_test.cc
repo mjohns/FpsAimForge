@@ -70,7 +70,7 @@ TEST(TimesTest, FrameLimiterRendersImmediatelyAndIsDriftFree) {
   // Simulate 10 seconds of ticks stepping in 50us increments (20k UPS) with
   // render start jitter; verify exact 1440 frames with zero cumulative drift.
   i64 rendered_frames = 0;
-  constexpr i64 kStepNs = 50'000;            // 50 us
+  constexpr i64 kStepNs = 50'000;              // 50 us
   constexpr i64 kDurationNs = 10'000'000'000;  // 10 s
   for (i64 now_ns = 0; now_ns < kDurationNs; now_ns += kStepNs) {
     if (limiter.ShouldRender(now_ns)) {
