@@ -337,7 +337,6 @@ LIMIT ?;
 )AIMS";
 
 class AimDbImpl;
-using GetIdFn = i64 (AimDbImpl::*)(const std::string& name);
 using RenameSingleItemFn = i64 (AimDbImpl::*)(const std::string& old_name,
                                               const std::string& new_name);
 
@@ -529,6 +528,35 @@ class AimDbImpl : public AimDb {
     return id;
   }
 
+  std::optional<i64> GetExistingId(const std::string& raw_name,
+                                   std::unordered_map<std::string, i64>& partial_id_map,
+                                   const char* get_id_sql) {
+    std::string name = GetNameInfo(raw_name).GetFullName();
+    auto it = partial_id_map.find(name);
+    if (it != partial_id_map.end()) {
+      return it->second;
+    }
+    auto existing_entry = GetExistingIdFromDb(name, get_id_sql);
+    if (existing_entry) {
+      partial_id_map[name] = *existing_entry;
+      return *existing_entry;
+    }
+    return std::nullopt;
+  }
+
+  std::optional<i64> GetExistingIdForType(const std::string& name, ObjectType type) {
+    if (type == ObjectType::SCENARIO) {
+      return GetExistingId(name, partial_scenario_id_map_, kGetScenarioIdSql);
+    }
+    if (type == ObjectType::PLAYLIST) {
+      return GetExistingId(name, partial_playlist_id_map_, kGetPlaylistIdSql);
+    }
+    if (type == ObjectType::GUIDE) {
+      return GetExistingId(name, partial_guide_id_map_, kGetGuideIdSql);
+    }
+    return std::nullopt;
+  }
+
   std::optional<i64> GetIdForType(const std::string& name, ObjectType type) {
     if (type == ObjectType::SCENARIO) {
       return GetScenarioId(name);
@@ -599,10 +627,14 @@ class AimDbImpl : public AimDb {
 
   i64 RenameSingleItem(const std::string& old_name,
                        const std::string& new_name,
-                       GetIdFn id_getter,
+                       const char* get_id_sql,
                        std::unordered_map<std::string, i64>& partial_id_map,
                        const char* update_name_sql) {
-    i64 existing_id = (this->*id_getter)(old_name);
+    auto maybe_existing_id = GetExistingId(old_name, partial_id_map, get_id_sql);
+    if (!maybe_existing_id) {
+      return -1;
+    }
+    i64 existing_id = *maybe_existing_id;
 
     sqlite3_stmt* stmt;
     int rc = sqlite3_prepare_v2(db_, update_name_sql, -1, &stmt, nullptr);
@@ -622,30 +654,24 @@ class AimDbImpl : public AimDb {
       return existing_id;
     }
 
-    partial_id_map.erase(old_name);
-    partial_id_map[new_name] = existing_id;
+    partial_id_map.erase(GetNameInfo(old_name).GetFullName());
+    partial_id_map[GetNameInfo(new_name).GetFullName()] = existing_id;
     return existing_id;
   }
 
   i64 RenameSinglePlaylist(const std::string& old_name, const std::string& new_name) {
-    return RenameSingleItem(old_name,
-                            new_name,
-                            &AimDbImpl::GetPlaylistId,
-                            partial_playlist_id_map_,
-                            kUpdatePlaylistNameSql);
+    return RenameSingleItem(
+        old_name, new_name, kGetPlaylistIdSql, partial_playlist_id_map_, kUpdatePlaylistNameSql);
   }
 
   i64 RenameSingleScenario(const std::string& old_name, const std::string& new_name) {
-    return RenameSingleItem(old_name,
-                            new_name,
-                            &AimDbImpl::GetScenarioId,
-                            partial_scenario_id_map_,
-                            kUpdateScenarioNameSql);
+    return RenameSingleItem(
+        old_name, new_name, kGetScenarioIdSql, partial_scenario_id_map_, kUpdateScenarioNameSql);
   }
 
   i64 RenameSingleGuide(const std::string& old_name, const std::string& new_name) {
     return RenameSingleItem(
-        old_name, new_name, &AimDbImpl::GetGuideId, partial_guide_id_map_, kUpdateGuideNameSql);
+        old_name, new_name, kGetGuideIdSql, partial_guide_id_map_, kUpdateGuideNameSql);
   }
 
   std::unordered_map<std::string, i64> GetGuideIdMap() override {
@@ -1073,9 +1099,12 @@ class AimDbImpl : public AimDb {
   }
 
   void DeleteRecentView(ObjectType type, const std::string& name) override {
-    auto maybe_id = GetIdForType(name, type);
-    if (maybe_id) {
-      return DeleteRecentIdView(type, *maybe_id);
+    if (type == ObjectType::SCENARIO || type == ObjectType::PLAYLIST || type == ObjectType::GUIDE) {
+      auto maybe_id = GetExistingIdForType(name, type);
+      if (maybe_id) {
+        DeleteRecentIdView(type, *maybe_id);
+      }
+      return;
     }
 
     sqlite3_stmt* stmt;
@@ -1148,7 +1177,7 @@ class AimDbImpl : public AimDb {
 
     sqlite3_bind_int(stmt, 1, label);
     sqlite3_bind_int(stmt, 2, (int)type);
-    sqlite3_bind_int(stmt, 3, object_id);
+    sqlite3_bind_int64(stmt, 3, object_id);
 
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);

@@ -13,6 +13,7 @@
 #include "google/protobuf/message.h"
 #include "gtest/gtest.h"
 #include "protobuf-matchers/protocol-buffer-matchers.h"
+#include "sqlite3.h"
 
 using namespace aim;
 using google::protobuf::Message;
@@ -645,4 +646,46 @@ TEST_F(AimDbTest, BackupToCreatesConsistentSnapshotOfLiveDb) {
 
   std::error_code ec;
   std::filesystem::remove_all(backup_dir, ec);
+}
+
+TEST_F(AimDbTest, RenameMissingItemDoesNotInsertOrphanRows) {
+  db_->RenameScenario("B MissingScenario", "B RenamedScenario");
+  db_->RenamePlaylist("B MissingPlaylist", "B RenamedPlaylist");
+  db_->RenameGuide("B MissingGuide", "B RenamedGuide");
+
+  EXPECT_THAT(db_->GetScenarioIdMap(), IsEmpty());
+  EXPECT_THAT(db_->GetPlaylistIdMap(), IsEmpty());
+  EXPECT_THAT(db_->GetGuideIdMap(), IsEmpty());
+}
+
+TEST_F(AimDbTest, DeleteRecentViewForMissingItemDoesNotInsertOrphanRows) {
+  db_->DeleteRecentView(ObjectType::SCENARIO, "B MissingScenario");
+  db_->DeleteRecentView(ObjectType::PLAYLIST, "B MissingPlaylist");
+  db_->DeleteRecentView(ObjectType::GUIDE, "B MissingGuide");
+
+  EXPECT_THAT(db_->GetScenarioIdMap(), IsEmpty());
+  EXPECT_THAT(db_->GetPlaylistIdMap(), IsEmpty());
+  EXPECT_THAT(db_->GetGuideIdMap(), IsEmpty());
+}
+
+TEST_F(AimDbTest, AddLabeledItemSupports64BitObjectId) {
+  constexpr i64 kHighScenarioId = 5'000'000'001LL;
+
+  sqlite3* raw_db = nullptr;
+  ASSERT_EQ(sqlite3_open(db_path_.string().c_str(), &raw_db), SQLITE_OK);
+  char* err = nullptr;
+  int rc = sqlite3_exec(
+      raw_db,
+      "INSERT INTO Scenarios (ScenarioId, ScenarioName) VALUES (5000000001, 'HighIdScenario');",
+      nullptr,
+      nullptr,
+      &err);
+  if (err != nullptr) {
+    sqlite3_free(err);
+  }
+  sqlite3_close(raw_db);
+  ASSERT_EQ(rc, SQLITE_OK);
+
+  db_->AddLabeledItem(1, ObjectType::SCENARIO, kHighScenarioId);
+  EXPECT_THAT(db_->GetLabeledItems(1, ObjectType::SCENARIO), ElementsAre("HighIdScenario"));
 }
