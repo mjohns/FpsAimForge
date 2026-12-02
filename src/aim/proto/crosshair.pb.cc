@@ -139,8 +139,7 @@ PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
 inline constexpr CircleCrosshair::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
       : _cached_size_{0},
-        thickness_{0},
-        use_outline_color_{false} {}
+        thickness_{0} {}
 
 template <typename>
 PROTOBUF_CONSTEXPR CircleCrosshair::CircleCrosshair(::_pbi::ConstantInitialized)
@@ -249,11 +248,9 @@ const ::uint32_t
         6,
         0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::aim::CircleCrosshair, _impl_._has_bits_),
-        5, // hasbit index offset
+        4, // hasbit index offset
         PROTOBUF_FIELD_OFFSET(::aim::CircleCrosshair, _impl_.thickness_),
-        PROTOBUF_FIELD_OFFSET(::aim::CircleCrosshair, _impl_.use_outline_color_),
         0,
-        1,
         0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::aim::DiamondCrosshair, _impl_._has_bits_),
         6, // hasbit index offset
@@ -305,10 +302,10 @@ static const ::_pbi::MigrationSchema
         {0, sizeof(::aim::DotCrosshair)},
         {5, sizeof(::aim::PlusCrosshair)},
         {22, sizeof(::aim::CircleCrosshair)},
-        {29, sizeof(::aim::DiamondCrosshair)},
-        {38, sizeof(::aim::ImageCrosshair)},
-        {43, sizeof(::aim::CrosshairLayer)},
-        {68, sizeof(::aim::Crosshair)},
+        {27, sizeof(::aim::DiamondCrosshair)},
+        {36, sizeof(::aim::ImageCrosshair)},
+        {41, sizeof(::aim::CrosshairLayer)},
+        {66, sizeof(::aim::Crosshair)},
 };
 static const ::_pb::Message* PROTOBUF_NONNULL const file_default_instances[] = {
     &::aim::_DotCrosshair_default_instance_._instance,
@@ -327,23 +324,22 @@ const char descriptor_table_protodef_crosshair_2eproto[] ABSL_ATTRIBUTE_SECTION_
     "orizontal_size\030\002 \001(\002\022\025\n\rvertical_size\030\003 "
     "\001(\002\022\021\n\tthickness\030\004 \001(\002\022\031\n\021outline_thickn"
     "ess\030\005 \001(\002\022\031\n\021vertical_gap_size\030\006 \001(\002\022\033\n\023"
-    "horizontal_gap_size\030\007 \001(\002\"\?\n\017CircleCross"
-    "hair\022\021\n\tthickness\030\001 \001(\002\022\031\n\021use_outline_c"
-    "olor\030\002 \001(\010\"]\n\020DiamondCrosshair\022\027\n\017horizo"
-    "ntal_size\030\001 \001(\002\022\025\n\rvertical_size\030\002 \001(\002\022\031"
-    "\n\021outline_thickness\030\003 \001(\002\"#\n\016ImageCrossh"
-    "air\022\021\n\tfile_name\030\001 \001(\t\"\353\002\n\016CrosshairLaye"
-    "r\022(\n\016override_color\030\001 \001(\0132\020.aim.StoredCo"
-    "lor\0220\n\026override_outline_color\030\002 \001(\0132\020.ai"
-    "m.StoredColor\022\r\n\005scale\030\003 \001(\002\022\r\n\005alpha\030\004 "
-    "\001(\002\022\031\n\021use_outline_color\030\005 \001(\010\022 \n\003dot\030\n "
-    "\001(\0132\021.aim.DotCrosshairH\000\022\"\n\004plus\030\013 \001(\0132\022"
-    ".aim.PlusCrosshairH\000\022$\n\005image\030\014 \001(\0132\023.ai"
-    "m.ImageCrosshairH\000\022&\n\006circle\030\r \001(\0132\024.aim"
-    ".CircleCrosshairH\000\022(\n\007diamond\030\016 \001(\0132\025.ai"
-    "m.DiamondCrosshairH\000B\006\n\004type\"0\n\tCrosshai"
-    "r\022#\n\006layers\030\001 \003(\0132\023.aim.CrosshairLayerb\010"
-    "editionsp\350\007"
+    "horizontal_gap_size\030\007 \001(\002\"$\n\017CircleCross"
+    "hair\022\021\n\tthickness\030\001 \001(\002\"]\n\020DiamondCrossh"
+    "air\022\027\n\017horizontal_size\030\001 \001(\002\022\025\n\rvertical"
+    "_size\030\002 \001(\002\022\031\n\021outline_thickness\030\003 \001(\002\"#"
+    "\n\016ImageCrosshair\022\021\n\tfile_name\030\001 \001(\t\"\353\002\n\016"
+    "CrosshairLayer\022(\n\016override_color\030\001 \001(\0132\020"
+    ".aim.StoredColor\0220\n\026override_outline_col"
+    "or\030\002 \001(\0132\020.aim.StoredColor\022\r\n\005scale\030\003 \001("
+    "\002\022\r\n\005alpha\030\004 \001(\002\022\031\n\021use_outline_color\030\005 "
+    "\001(\010\022 \n\003dot\030\n \001(\0132\021.aim.DotCrosshairH\000\022\"\n"
+    "\004plus\030\013 \001(\0132\022.aim.PlusCrosshairH\000\022$\n\005ima"
+    "ge\030\014 \001(\0132\023.aim.ImageCrosshairH\000\022&\n\006circl"
+    "e\030\r \001(\0132\024.aim.CircleCrosshairH\000\022(\n\007diamo"
+    "nd\030\016 \001(\0132\025.aim.DiamondCrosshairH\000B\006\n\004typ"
+    "e\"0\n\tCrosshair\022#\n\006layers\030\001 \003(\0132\023.aim.Cro"
+    "sshairLayerb\010editionsp\350\007"
 };
 static const ::_pbi::DescriptorTable* PROTOBUF_NONNULL const
     descriptor_table_crosshair_2eproto_deps[1] = {
@@ -353,7 +349,7 @@ static ::absl::once_flag descriptor_table_crosshair_2eproto_once;
 PROTOBUF_CONSTINIT const ::_pbi::DescriptorTable descriptor_table_crosshair_2eproto = {
     false,
     false,
-    891,
+    864,
     descriptor_table_protodef_crosshair_2eproto,
     "crosshair.proto",
     &descriptor_table_crosshair_2eproto_once,
@@ -991,12 +987,7 @@ PROTOBUF_NDEBUG_INLINE CircleCrosshair::Impl_::Impl_(
 
 inline void CircleCrosshair::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
   new (&_impl_) Impl_(internal_visibility(), arena);
-  ::memset(reinterpret_cast<char*>(&_impl_) +
-               offsetof(Impl_, thickness_),
-           0,
-           offsetof(Impl_, use_outline_color_) -
-               offsetof(Impl_, thickness_) +
-               sizeof(Impl_::use_outline_color_));
+  _impl_.thickness_ = {};
 }
 CircleCrosshair::~CircleCrosshair() {
   // @@protoc_insertion_point(destructor:aim.CircleCrosshair)
@@ -1055,16 +1046,16 @@ CircleCrosshair::GetClassData() const {
   return CircleCrosshair_class_data_.base();
 }
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<1, 2, 0, 0, 2>
+const ::_pbi::TcParseTable<0, 1, 0, 0, 2>
 CircleCrosshair::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_._has_bits_),
     0, // no _extensions_
-    2, 8,  // max_field_number, fast_idx_mask
+    1, 0,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294967292,  // skipmap
+    4294967294,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    2,  // num_field_entries
+    1,  // num_field_entries
     0,  // num_aux_entries
     offsetof(decltype(_table_), field_names),  // no aux_entries
     CircleCrosshair_class_data_.base(),
@@ -1074,10 +1065,6 @@ CircleCrosshair::_table_ = {
     ::_pbi::TcParser::GetTable<::aim::CircleCrosshair>(),  // to_prefetch
     #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
   }, {{
-    // bool use_outline_color = 2;
-    {::_pbi::TcParser::SingularVarintNoZag1<bool, offsetof(CircleCrosshair, _impl_.use_outline_color_), 1>(),
-     {16, 1, 0,
-      PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_.use_outline_color_)}},
     // float thickness = 1;
     {::_pbi::TcParser::FastF32S1,
      {13, 0, 0,
@@ -1087,8 +1074,6 @@ CircleCrosshair::_table_ = {
   }}, {{
     // float thickness = 1;
     {PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_.thickness_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kFloat)},
-    // bool use_outline_color = 2;
-    {PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_.use_outline_color_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kBool)},
   }},
   // no aux_entries
   {{
@@ -1101,12 +1086,7 @@ PROTOBUF_NOINLINE void CircleCrosshair::Clear() {
   // Prevent compiler warnings about cached_has_bits being unused
   (void) cached_has_bits;
 
-  cached_has_bits = _impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0x00000003U)) {
-    ::memset(&_impl_.thickness_, 0, static_cast<::size_t>(
-        reinterpret_cast<char*>(&_impl_.use_outline_color_) -
-        reinterpret_cast<char*>(&_impl_.thickness_)) + sizeof(_impl_.use_outline_color_));
-  }
+  _impl_.thickness_ = 0;
   _impl_._has_bits_.Clear();
   _internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
 }
@@ -1137,13 +1117,6 @@ PROTOBUF_NOINLINE void CircleCrosshair::Clear() {
         1, this_._internal_thickness(), target);
   }
 
-  // bool use_outline_color = 2;
-  if (CheckHasBit(cached_has_bits, 0x00000002U)) {
-    target = stream->EnsureSpace(target);
-    target = ::_pbi::WireFormatLite::WriteBoolToArray(
-        2, this_._internal_use_outline_color(), target);
-  }
-
   if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
     target =
         ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
@@ -1167,10 +1140,8 @@ PROTOBUF_NOINLINE void CircleCrosshair::Clear() {
   // Prevent compiler warnings about cached_has_bits being unused
   (void)cached_has_bits;
 
-  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
   cached_has_bits = this_._impl_._has_bits_[0];
   total_size += static_cast<bool>(0x00000001U & cached_has_bits) * 5;
-  total_size += static_cast<bool>(0x00000002U & cached_has_bits) * 2;
   return this_.MaybeComputeUnknownFieldsSize(total_size,
                                              &this_._impl_._cached_size_);
 }
@@ -1189,13 +1160,8 @@ void CircleCrosshair::MergeImpl(::google::protobuf::MessageLite& to_msg,
   (void)cached_has_bits;
 
   cached_has_bits = from._impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0x00000003U)) {
-    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
-      _this->_impl_.thickness_ = from._impl_.thickness_;
-    }
-    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
-      _this->_impl_.use_outline_color_ = from._impl_.use_outline_color_;
-    }
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    _this->_impl_.thickness_ = from._impl_.thickness_;
   }
   _this->_impl_._has_bits_[0] |= cached_has_bits;
   _this->_internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
@@ -1214,12 +1180,7 @@ void CircleCrosshair::InternalSwap(CircleCrosshair* PROTOBUF_RESTRICT PROTOBUF_N
   using ::std::swap;
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
-  ::google::protobuf::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_.use_outline_color_)
-      + sizeof(CircleCrosshair::_impl_.use_outline_color_)
-      - PROTOBUF_FIELD_OFFSET(CircleCrosshair, _impl_.thickness_)>(
-          reinterpret_cast<char*>(&_impl_.thickness_),
-          reinterpret_cast<char*>(&other->_impl_.thickness_));
+  swap(_impl_.thickness_, other->_impl_.thickness_);
 }
 
 ::google::protobuf::Metadata CircleCrosshair::GetMetadata() const {

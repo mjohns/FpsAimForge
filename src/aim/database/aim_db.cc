@@ -437,9 +437,8 @@ class AimDbImpl : public AimDb {
 
     sqlite3_backup* backup = sqlite3_backup_init(dest_db, "main", db_, "main");
     if (backup == nullptr) {
-      Logger::get()->warn("Failed to initialize sqlite backup to {}: {}",
-                          temp_utf8,
-                          sqlite3_errmsg(dest_db));
+      Logger::get()->warn(
+          "Failed to initialize sqlite backup to {}: {}", temp_utf8, sqlite3_errmsg(dest_db));
       sqlite3_close(dest_db);
       RemoveFile(temp_path);
       return false;

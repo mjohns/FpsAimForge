@@ -61,8 +61,7 @@ void SoundManager::LoadSounds(const Settings& settings) {
     return;
   }
   const SoundSettings& s = settings.sounds();
-  float master_gain =
-      s.has_master_volume_level() ? ClampAudioGain(s.master_volume_level()) : 1.0f;
+  float master_gain = s.has_master_volume_level() ? ClampAudioGain(s.master_volume_level()) : 1.0f;
   MIX_SetMixerGain(mixer_, master_gain);
   std::vector<SoundItem> sounds{
       s.click_hit(),

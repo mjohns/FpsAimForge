@@ -613,8 +613,8 @@ TEST_F(AimDbTest, BackupToCreatesConsistentSnapshotOfLiveDb) {
   stats.mm_per_360 = 350;
   ASSERT_TRUE(db_->AddStats(s1, &stats));
 
-  std::filesystem::path backup_dir = db_path_.parent_path() /
-                                     (db_path_.filename().string() + "_backups");
+  std::filesystem::path backup_dir =
+      db_path_.parent_path() / (db_path_.filename().string() + "_backups");
   std::filesystem::path backup_path = backup_dir / "aim_2026-12-01.db";
   std::filesystem::path temp_path = backup_dir / ".tmp_aim_2026-12-01.db";
 

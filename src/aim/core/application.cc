@@ -111,8 +111,7 @@ void CopyBundleFileIfNotExists(const char* file_name, FileSystem* fs) {
     std::error_code ec;
     std::filesystem::copy(src, dest, ec);
     if (ec) {
-      Logger::get()->warn(
-          "Failed to copy {} to {}: {}", src.string(), dest.string(), ec.message());
+      Logger::get()->warn("Failed to copy {} to {}: {}", src.string(), dest.string(), ec.message());
     }
   }
 }

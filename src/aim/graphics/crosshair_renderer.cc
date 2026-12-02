@@ -110,7 +110,7 @@ void CrosshairRenderer::DrawLayer(const CrosshairLayer& layer,
   }
   ImU32 main_color = ToImCol32(main_rgb, alpha);
   ImU32 outline_color = ToImCol32(outline_rgb, alpha);
-  if (layer.use_outline_color() || layer.circle().use_outline_color()) {
+  if (layer.use_outline_color()) {
     main_color = outline_color;
     main_rgb = outline_rgb;
   }
