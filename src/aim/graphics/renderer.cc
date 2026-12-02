@@ -1,6 +1,7 @@
 #include "renderer.h"
 
 #include <cassert>
+#include <cmath>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
 #include "SDL3/SDL_gpu.h"
@@ -31,6 +32,27 @@ void PopGpuDebugGroup(SDL_GPUCommandBuffer* command_buffer) {
   if constexpr (kIsDebugBuild) {
     SDL_PopGPUDebugGroup(command_buffer);
   }
+}
+
+void SyncImGuiFramebufferScale(ImDrawData* draw_data, Uint32 target_width, Uint32 target_height) {
+  if (draw_data == nullptr || draw_data->DisplaySize.x <= 0.0f ||
+      draw_data->DisplaySize.y <= 0.0f || target_width == 0 || target_height == 0) {
+    return;
+  }
+  const int fb_width = static_cast<int>(draw_data->DisplaySize.x * draw_data->FramebufferScale.x);
+  const int fb_height = static_cast<int>(draw_data->DisplaySize.y * draw_data->FramebufferScale.y);
+  if (fb_width == static_cast<int>(target_width) && fb_height == static_cast<int>(target_height)) {
+    return;
+  }
+  float scale_x = static_cast<float>(target_width) / draw_data->DisplaySize.x;
+  float scale_y = static_cast<float>(target_height) / draw_data->DisplaySize.y;
+  while (static_cast<Uint32>(draw_data->DisplaySize.x * scale_x) > target_width) {
+    scale_x = std::nextafter(scale_x, 0.0f);
+  }
+  while (static_cast<Uint32>(draw_data->DisplaySize.y * scale_y) > target_height) {
+    scale_y = std::nextafter(scale_y, 0.0f);
+  }
+  draw_data->FramebufferScale = ImVec2(scale_x, scale_y);
 }
 
 SDL_GPUShader* LoadShader(SDL_GPUDevice* device,
@@ -106,10 +128,9 @@ class RendererImpl : public Renderer {
       : device_(device),
         sdl_window_(sdl_window),
         msaa_sample_count_(msaa_sample_count),
-        texture_manager_(texture_dirs, device) {
-    viewport_width_ = screen_info.width;
-    viewport_height_ = screen_info.height;
-  }
+        fallback_width_(screen_info.width),
+        fallback_height_(screen_info.height),
+        texture_manager_(texture_dirs, device) {}
 
   ~RendererImpl() override {
     Cleanup();
@@ -149,6 +170,8 @@ class RendererImpl : public Renderer {
       SDL_ReleaseGPUTexture(device_, msaa_render_texture_);
       msaa_render_texture_ = nullptr;
     }
+    render_target_width_ = 0;
+    render_target_height_ = 0;
     texture_manager_.clear();
   }
 
@@ -171,6 +194,68 @@ class RendererImpl : public Renderer {
     }
   }
 
+  bool EnsureRenderTargetSize(Uint32 width, Uint32 height) {
+    if (width == 0 || height == 0) {
+      return false;
+    }
+    const bool needs_msaa_texture = msaa_sample_count_ != SDL_GPU_SAMPLECOUNT_1;
+    if (width == render_target_width_ && height == render_target_height_ &&
+        depth_texture_ != nullptr && (!needs_msaa_texture || msaa_render_texture_ != nullptr)) {
+      return true;
+    }
+
+    if (depth_texture_ != nullptr) {
+      SDL_ReleaseGPUTexture(device_, depth_texture_);
+      depth_texture_ = nullptr;
+    }
+    if (msaa_render_texture_ != nullptr) {
+      SDL_ReleaseGPUTexture(device_, msaa_render_texture_);
+      msaa_render_texture_ = nullptr;
+    }
+    render_target_width_ = 0;
+    render_target_height_ = 0;
+
+    SDL_GPUTextureCreateInfo depth_texture_info{};
+    depth_texture_info.type = SDL_GPU_TEXTURETYPE_2D;
+    depth_texture_info.width = width;
+    depth_texture_info.height = height;
+    depth_texture_info.layer_count_or_depth = 1;
+    depth_texture_info.num_levels = 1;
+    depth_texture_info.sample_count = msaa_sample_count_;
+    depth_texture_info.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    depth_texture_info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    depth_texture_ = SDL_CreateGPUTexture(device_, &depth_texture_info);
+    if (depth_texture_ == nullptr) {
+      Logger::get()->error(
+          "Failed to create depth texture ({}x{}): {}", width, height, SDL_GetError());
+      return false;
+    }
+
+    if (needs_msaa_texture) {
+      SDL_GPUTextureCreateInfo render_texture_info{};
+      render_texture_info.type = SDL_GPU_TEXTURETYPE_2D;
+      render_texture_info.width = width;
+      render_texture_info.height = height;
+      render_texture_info.layer_count_or_depth = 1;
+      render_texture_info.num_levels = 1;
+      render_texture_info.format = SDL_GetGPUSwapchainTextureFormat(device_, sdl_window_);
+      render_texture_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+      render_texture_info.sample_count = msaa_sample_count_;
+      msaa_render_texture_ = SDL_CreateGPUTexture(device_, &render_texture_info);
+      if (msaa_render_texture_ == nullptr) {
+        Logger::get()->error(
+            "Failed to create MSAA render texture ({}x{}): {}", width, height, SDL_GetError());
+        SDL_ReleaseGPUTexture(device_, depth_texture_);
+        depth_texture_ = nullptr;
+        return false;
+      }
+    }
+
+    render_target_width_ = width;
+    render_target_height_ = height;
+    return true;
+  }
+
   bool Initialize(const std::filesystem::path& shader_dir) {
     solid_color_instanced_vertex_shader_ = LoadShader(
         device_, shader_dir, "solid_color_instanced.vert", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, 1);
@@ -181,29 +266,16 @@ class RendererImpl : public Renderer {
     position_and_tex_coord_vertex_shader_ = LoadShader(
         device_, shader_dir, "position_and_texture_coord.vert", SDL_GPU_SHADERSTAGE_VERTEX, 1);
 
-    SDL_GPUTextureCreateInfo depth_texture_info{};
-    depth_texture_info.type = SDL_GPU_TEXTURETYPE_2D;
-    depth_texture_info.width = viewport_width_;
-    depth_texture_info.height = viewport_height_;
-
-    depth_texture_info.layer_count_or_depth = 1;
-    depth_texture_info.num_levels = 1;
-    depth_texture_info.sample_count = msaa_sample_count_;
-    depth_texture_info.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
-    depth_texture_info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    depth_texture_ = SDL_CreateGPUTexture(device_, &depth_texture_info);
-
-    if (msaa_sample_count_ != SDL_GPU_SAMPLECOUNT_1) {
-      SDL_GPUTextureCreateInfo render_texture_info{};
-      render_texture_info.type = SDL_GPU_TEXTURETYPE_2D;
-      render_texture_info.width = viewport_width_;
-      render_texture_info.height = viewport_height_;
-      render_texture_info.layer_count_or_depth = 1;
-      render_texture_info.num_levels = 1;
-      render_texture_info.format = SDL_GetGPUSwapchainTextureFormat(device_, sdl_window_);
-      render_texture_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-      render_texture_info.sample_count = msaa_sample_count_;
-      msaa_render_texture_ = SDL_CreateGPUTexture(device_, &render_texture_info);
+    int pixel_width = 0;
+    int pixel_height = 0;
+    if (!SDL_GetWindowSizeInPixels(sdl_window_, &pixel_width, &pixel_height) || pixel_width <= 0 ||
+        pixel_height <= 0) {
+      pixel_width = fallback_width_;
+      pixel_height = fallback_height_;
+    }
+    if (!EnsureRenderTargetSize(static_cast<Uint32>(pixel_width),
+                                static_cast<Uint32>(pixel_height))) {
+      return false;
     }
 
     if (!CreateTextureQuadPipeline()) {
@@ -330,12 +402,17 @@ class RendererImpl : public Renderer {
     }
 
     SDL_GPUTexture* swapchain_texture = nullptr;
+    Uint32 swapchain_width = 0;
+    Uint32 swapchain_height = 0;
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(
-            command_buffer, sdl_window_, &swapchain_texture, nullptr, nullptr)) {
+            command_buffer, sdl_window_, &swapchain_texture, &swapchain_width, &swapchain_height)) {
       swapchain_texture = nullptr;
     }
 
-    if (swapchain_texture != nullptr && !is_minimized) {
+    if (swapchain_texture != nullptr && swapchain_width > 0 && swapchain_height > 0 &&
+        !is_minimized && EnsureRenderTargetSize(swapchain_width, swapchain_height)) {
+      SyncImGuiFramebufferScale(draw_data, swapchain_width, swapchain_height);
+
       // This is mandatory: call ImGui_ImplSDLGPU3_PrepareDrawData() to upload the vertex/index
       // buffer!
       ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, command_buffer);
@@ -381,6 +458,8 @@ class RendererImpl : public Renderer {
     }
     ctx->command_buffer = nullptr;
     ctx->swapchain_texture = nullptr;
+    ctx->swapchain_width = 0;
+    ctx->swapchain_height = 0;
   }
 
   bool AcquireSwapchain(RenderContext* ctx) override {
@@ -393,6 +472,8 @@ class RendererImpl : public Renderer {
       return false;
     }
     ctx->swapchain_texture = nullptr;
+    ctx->swapchain_width = 0;
+    ctx->swapchain_height = 0;
     Uint32 width = 0;
     Uint32 height = 0;
     ctx->times->acquire_swapchain = ctx->stopwatch->GetElapsedMicros();
@@ -408,6 +489,8 @@ class RendererImpl : public Renderer {
       return false;
     }
 
+    ctx->swapchain_width = width;
+    ctx->swapchain_height = height;
     ctx->times->start_render.end = ctx->stopwatch->GetElapsedMicros();
     return true;
   }
@@ -445,10 +528,13 @@ class RendererImpl : public Renderer {
       return false;
     }
 
-    if (ctx->swapchain_texture == nullptr) {
+    if (ctx->swapchain_texture == nullptr ||
+        !EnsureRenderTargetSize(ctx->swapchain_width, ctx->swapchain_height)) {
       ReleaseSwapchain(ctx);
       return false;
     }
+
+    SyncImGuiFramebufferScale(draw_data, ctx->swapchain_width, ctx->swapchain_height);
 
     ctx->times->imgui_prepare_draw_data = ctx->stopwatch->GetElapsedMicros();
     ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, ctx->command_buffer);
@@ -489,6 +575,8 @@ class RendererImpl : public Renderer {
     SDL_SubmitGPUCommandBuffer(ctx->command_buffer);
     ctx->command_buffer = nullptr;
     ctx->swapchain_texture = nullptr;
+    ctx->swapchain_width = 0;
+    ctx->swapchain_height = 0;
 
     ctx->times->finish_render.end = ctx->stopwatch->GetElapsedMicros();
   }
@@ -962,8 +1050,10 @@ class RendererImpl : public Renderer {
   unsigned int textured_cylinder_wall_vertices_offset_ = 0;
   unsigned int textured_quad_vertices_offset_ = 0;
 
-  int viewport_width_ = 0;
-  int viewport_height_ = 0;
+  int fallback_width_ = 0;
+  int fallback_height_ = 0;
+  Uint32 render_target_width_ = 0;
+  Uint32 render_target_height_ = 0;
 
   TextureManager texture_manager_;
   DrawData draw_data_;

@@ -33,11 +33,15 @@ struct RenderContext {
       }
       command_buffer = nullptr;
       swapchain_texture = nullptr;
+      swapchain_width = 0;
+      swapchain_height = 0;
     }
   }
 
   SDL_GPUCommandBuffer* command_buffer = nullptr;
   SDL_GPUTexture* swapchain_texture = nullptr;
+  Uint32 swapchain_width = 0;
+  Uint32 swapchain_height = 0;
   SDL_GPURenderPass* render_pass = nullptr;
   const Stopwatch* stopwatch = nullptr;
   FrameTimes* times = nullptr;
