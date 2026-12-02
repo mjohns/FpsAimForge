@@ -147,8 +147,9 @@ class Scenario : public Screen {
   void HandleScenarioDone();
 
   void FlushPlayTime();
-
-  void MaybeHandleMovement();
+  
+  // Returns whether the camera was moved.
+  bool  MaybeHandleMovement();
 
   bool movement_enabled();
 

@@ -617,13 +617,13 @@ void Scenario::OnStartCountdownClickTick() {
                                  &ctx);
 }
 
-void Scenario::MaybeHandleMovement() {
+bool Scenario::MaybeHandleMovement() {
   if (!movement_enabled()) {
-    return;
+    return false;
   }
   float delta = timer_.GetDeltaSeconds();
   if (delta <= 0) {
-    return;
+    return false;
   }
 
   const bool* keyboard_state = SDL_GetKeyboardState(nullptr);
@@ -660,17 +660,19 @@ void Scenario::MaybeHandleMovement() {
   bool has_strafe = strafe_left || strafe_right;
   bool has_forward_back = forward || back;
   if (!has_strafe && !has_forward_back) {
-    return;
+    return false;
   }
 
   if (has_strafe && has_forward_back) {
     base_speed *= 0.7071;
   }
 
+  bool updated = false;
   if (has_strafe) {
     float value = strafe_right ? 1.0f : -1.0f;
     value *= base_speed;
     camera_.UpdatePosition(camera_.GetPosition() + (value * look_at_.right));
+    updated = true;
   }
   if (has_forward_back) {
     float value = forward ? 1.0f : -1.0f;
@@ -679,8 +681,10 @@ void Scenario::MaybeHandleMovement() {
     front.z = 0;
     if (glm::length(front) > 0) {
       camera_.UpdatePosition(camera_.GetPosition() + (value * glm::normalize(front)));
+      updated = true;
     }
   }
+  return updated;
 }
 
 void Scenario::OnRunningTick() {
@@ -730,7 +734,10 @@ void Scenario::OnRunningTick() {
     metronome_->DoTick(timer_.GetElapsedMicros());
   }
   look_at_ = camera_.GetLookAt();
-  MaybeHandleMovement();
+  if (MaybeHandleMovement()) {
+    // Update look at to reflect moved position.
+    look_at_ = camera_.GetLookAt();
+  }
 
   update_data_.is_click_held = is_click_held_ || settings_.auto_hold_tracking();
   for (auto& task : delayed_tasks_) {
