@@ -2,6 +2,6 @@
 
 namespace aim {
 
-inline constexpr const char* kAimForgeVersion = "v0.7.5";
+inline constexpr const char* kAimForgeVersion = "v0.8.0";
 
 }  // namespace aim
