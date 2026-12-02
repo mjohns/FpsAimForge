@@ -50,6 +50,10 @@ class AimDb {
 
   virtual std::optional<std::string> GetInitializationError() = 0;
 
+  // Creates a consistent snapshot backup of the database at |backup_path| using SQLite's online
+  // backup API.
+  virtual bool BackupTo(const std::filesystem::path& backup_path) = 0;
+
   //
   // Playlists
   //

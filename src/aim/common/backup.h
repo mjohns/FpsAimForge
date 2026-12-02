@@ -33,9 +33,6 @@ struct ExistingBackup {
 std::vector<ExistingBackup> GetExistingBackups(const std::filesystem::path& backup_dir,
                                                const std::string& name_prefix);
 
-std::optional<std::string> ParseDateFromBackupName(const std::string& backup_name,
-                                                   const std::string& prefix);
-
 struct BackupActions {
   bool make_new_backup = false;
   std::vector<std::filesystem::path> delete_backups;

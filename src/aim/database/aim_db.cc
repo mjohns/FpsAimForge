@@ -4,6 +4,7 @@
 #include <format>
 #include <string>
 
+#include "aim/common/files.h"
 #include "aim/common/log.h"
 #include "aim/common/name_util.h"
 #include "aim/common/times.h"
@@ -401,6 +402,90 @@ class AimDbImpl : public AimDb {
       return "Unable to create AimDb.";
     }
     return {};
+  }
+
+  bool BackupTo(const std::filesystem::path& backup_path) override {
+    if (db_ == nullptr || backup_path.empty() || !backup_path.has_filename()) {
+      return false;
+    }
+
+    std::error_code ec;
+    if (backup_path.has_parent_path() && !CreateDirectories(backup_path.parent_path())) {
+      Logger::get()->warn("Unable to create backup directory for {}", backup_path.string());
+      return false;
+    }
+
+    // Write to a temporary file that does not match the backup name prefix ("aim_"), then
+    // atomically rename into place so a failed/interrupted backup cannot leave a corrupt file.
+    std::filesystem::path temp_path =
+        backup_path.parent_path() / (std::filesystem::path(".tmp_") += backup_path.filename());
+    std::filesystem::remove(temp_path, ec);
+    ec.clear();
+
+    auto temp_u8 = temp_path.u8string();
+    std::string temp_utf8(reinterpret_cast<const char*>(temp_u8.data()), temp_u8.size());
+
+    sqlite3* dest_db = nullptr;
+    int rc = sqlite3_open_v2(
+        temp_utf8.c_str(), &dest_db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+    if (rc != SQLITE_OK || dest_db == nullptr) {
+      Logger::get()->warn("Cannot open backup db at {}: {}",
+                          temp_utf8,
+                          dest_db != nullptr ? sqlite3_errmsg(dest_db) : "allocation failed");
+      if (dest_db != nullptr) {
+        sqlite3_close(dest_db);
+      }
+      std::filesystem::remove(temp_path, ec);
+      return false;
+    }
+
+    sqlite3_backup* backup = sqlite3_backup_init(dest_db, "main", db_, "main");
+    if (backup == nullptr) {
+      Logger::get()->warn("Failed to initialize sqlite backup to {}: {}",
+                          temp_utf8,
+                          sqlite3_errmsg(dest_db));
+      sqlite3_close(dest_db);
+      std::filesystem::remove(temp_path, ec);
+      return false;
+    }
+
+    constexpr int kMaxBusyRetries = 50;
+    int busy_retries = 0;
+    int step_rc = SQLITE_OK;
+    do {
+      step_rc = sqlite3_backup_step(backup, -1);
+      if (step_rc == SQLITE_BUSY || step_rc == SQLITE_LOCKED) {
+        if (++busy_retries > kMaxBusyRetries) {
+          break;
+        }
+        sqlite3_sleep(10);
+      }
+    } while (step_rc == SQLITE_OK || step_rc == SQLITE_BUSY || step_rc == SQLITE_LOCKED);
+
+    int finish_rc = sqlite3_backup_finish(backup);
+    int close_rc = sqlite3_close(dest_db);
+
+    if (step_rc != SQLITE_DONE || finish_rc != SQLITE_OK || close_rc != SQLITE_OK) {
+      Logger::get()->warn(
+          "SQLite backup failed (step={}, finish={}, close={})", step_rc, finish_rc, close_rc);
+      std::filesystem::remove(temp_path, ec);
+      return false;
+    }
+
+    std::filesystem::rename(temp_path, backup_path, ec);
+    if (ec) {
+      std::error_code rm_ec;
+      std::filesystem::remove(backup_path, rm_ec);
+      ec.clear();
+      std::filesystem::rename(temp_path, backup_path, ec);
+    }
+    if (ec) {
+      Logger::get()->warn("Failed to finalize aim.db backup rename: {}", ec.message());
+      std::filesystem::remove(temp_path, ec);
+      return false;
+    }
+
+    return true;
   }
 
   i64 CreateIdEntry(const std::string& name, const char* create_entry_sql) {

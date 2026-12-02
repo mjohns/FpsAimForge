@@ -603,3 +603,46 @@ TEST_F(AimDbTest, GetHighestCompleteLevel) {
 
   EXPECT_THAT(db_->GetHighestCompleteScenarioLevel(base_name + " 25cm", 4.1), Optional(3));
 }
+
+TEST_F(AimDbTest, BackupToCreatesConsistentSnapshotOfLiveDb) {
+  i64 s1 = db_->GetScenarioId("Scenario One");
+  i64 p1 = db_->GetPlaylistId("Playlist One");
+  StatsDbRow stats;
+  stats.score = 123.5;
+  stats.mm_per_360 = 350;
+  ASSERT_TRUE(db_->AddStats(s1, &stats));
+
+  std::filesystem::path backup_dir = db_path_.parent_path() /
+                                     (db_path_.filename().string() + "_backups");
+  std::filesystem::path backup_path = backup_dir / "aim_2026-12-01.db";
+  std::filesystem::path temp_path = backup_dir / ".tmp_aim_2026-12-01.db";
+
+  ASSERT_TRUE(db_->BackupTo(backup_path));
+  EXPECT_TRUE(std::filesystem::exists(backup_path));
+  EXPECT_FALSE(std::filesystem::exists(temp_path));
+
+  // Mutate the live database after backup; the snapshot should remain isolated.
+  db_->GetScenarioId("Post Backup Scenario");
+
+  {
+    auto backup_db = CreateAimDb(backup_path);
+    ASSERT_FALSE(backup_db->GetInitializationError().has_value());
+
+    auto scenario_map = backup_db->GetScenarioIdMap();
+    EXPECT_THAT(scenario_map, UnorderedElementsAre(Pair("Scenario One", s1)));
+    auto playlist_map = backup_db->GetPlaylistIdMap();
+    EXPECT_THAT(playlist_map, UnorderedElementsAre(Pair("Playlist One", p1)));
+
+    auto restored_stats = backup_db->GetStats(s1);
+    ASSERT_EQ(restored_stats.size(), 1);
+    EXPECT_DOUBLE_EQ(restored_stats[0].score, 123.5);
+    EXPECT_EQ(restored_stats[0].mm_per_360, 350);
+  }
+
+  // Empty and directory-only paths must fail cleanly.
+  EXPECT_FALSE(db_->BackupTo(""));
+  EXPECT_FALSE(db_->BackupTo(backup_dir / ""));
+
+  std::error_code ec;
+  std::filesystem::remove_all(backup_dir, ec);
+}

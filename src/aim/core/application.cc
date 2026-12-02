@@ -723,6 +723,9 @@ class ApplicationImpl : public Application {
     }
 
     auto backup_dir = file_system_->GetUserDataPath("db/backups");
+    if (backup_dir.empty()) {
+      return;
+    }
     std::string now_date = GetNowBackupDate();
 
     BackupOptions options;
@@ -736,23 +739,22 @@ class ApplicationImpl : public Application {
     }
 
     BackupActions actions = GetBackupActions(backup_dir, "aim_", options, now_date);
+    if (actions.make_new_backup) {
+      if (!db_) {
+        return;
+      }
+      auto backup_path =
+          file_system_->GetUserDataPath(std::format("db/backups/aim_{}.db", now_date));
+      if (backup_path.empty() || !db_->BackupTo(backup_path)) {
+        Logger::get()->warn("Failed to create aim.db backup: {}", backup_path.string());
+        return;
+      }
+    }
     for (const std::filesystem::path& delete_backup : actions.delete_backups) {
       std::error_code ec;
       bool removed = std::filesystem::remove(delete_backup, ec);
-      if (!removed) {
+      if (!removed || ec) {
         Logger::get()->warn("Failed to delete aim.db backup: {}", delete_backup.string());
-      }
-    }
-    if (actions.make_new_backup) {
-      auto db_path = file_system_->GetUserDataPath("db/aim.db");
-      std::error_code ec;
-
-      auto backup_path =
-          file_system_->GetUserDataPath(std::format("db/backups/aim_{}.db", now_date));
-      bool copied = std::filesystem::copy_file(db_path, backup_path, ec);
-      if (!copied) {
-        Logger::get()->warn(
-            "Failed to create aim.db backup: {} -> {}", db_path.string(), backup_path.string());
       }
     }
   }

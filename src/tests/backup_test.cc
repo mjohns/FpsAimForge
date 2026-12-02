@@ -177,3 +177,53 @@ TEST_F(BackupTest, GetBackupActions) {
               UnorderedElementsAre(Eq(temp_dir_path_ / "aim_2025-01-01.db"),
                                    Eq(temp_dir_path_ / "aim_2025-01-02.db")));
 }
+
+TEST_F(BackupTest, GetBackupActions_DuplicateDatesDoNotOverDelete) {
+  ASSERT_TRUE(WriteBackup("aim_2025-01-01.db", "1a"));
+  ASSERT_TRUE(WriteBackup("aim_2025-01-01_manual.db", "1b"));
+  ASSERT_TRUE(WriteBackup("aim_2025-01-02.db", "2"));
+
+  BackupOptions options;
+  options.backup_every_n_days = 1;
+  options.max_backups = 3;
+
+  // 3 existing + 1 new = 4 -> only 1 file should be deleted, not both 2025-01-01 files.
+  BackupActions actions = GetBackupActions(temp_dir_path_, "aim_", options, "2025-01-03");
+  EXPECT_TRUE(actions.make_new_backup);
+  EXPECT_THAT(actions.delete_backups, ElementsAre(Eq(temp_dir_path_ / "aim_2025-01-01.db")));
+
+  // With max_backups = 2, 2 oldest files should be deleted, keeping 2025-01-02.db.
+  options.max_backups = 2;
+  actions = GetBackupActions(temp_dir_path_, "aim_", options, "2025-01-03");
+  EXPECT_TRUE(actions.make_new_backup);
+  EXPECT_THAT(actions.delete_backups,
+              ElementsAre(Eq(temp_dir_path_ / "aim_2025-01-01.db"),
+                          Eq(temp_dir_path_ / "aim_2025-01-01_manual.db")));
+}
+
+TEST_F(BackupTest, GetExistingBackups_IgnoresSubdirectoriesTempFilesAndMissingDir) {
+  ASSERT_TRUE(WriteBackup("aim_2025-01-01.db", "1"));
+  ASSERT_TRUE(WriteBackup(".tmp_aim_2025-01-02.db", "tmp"));
+  ASSERT_TRUE(std::filesystem::create_directory(temp_dir_path_ / "aim_2025-01-03"));
+
+  EXPECT_THAT(GetExistingBackups(temp_dir_path_, "aim_"),
+              UnorderedElementsAre(EqualsBackup("aim_2025-01-01.db", "2025-01-01")));
+
+  // Non-existent path and regular file path must return empty without throwing.
+  EXPECT_THAT(GetExistingBackups(temp_dir_path_ / "does_not_exist", "aim_"), IsEmpty());
+  EXPECT_THAT(GetExistingBackups(temp_dir_path_ / "aim_2025-01-01.db", "aim_"), IsEmpty());
+}
+
+TEST_F(BackupTest, InvalidNowDateDoesNothing) {
+  BackupOptions options;
+  options.backup_every_n_days = 1;
+  options.max_backups = 2;
+
+  SimpleBackupActions simple = GetSimpleBackupActions({}, options, "not-a-date");
+  EXPECT_FALSE(simple.make_new_backup);
+  EXPECT_THAT(simple.delete_backups, IsEmpty());
+
+  BackupActions actions = GetBackupActions(temp_dir_path_, "aim_", options, "not-a-date");
+  EXPECT_FALSE(actions.make_new_backup);
+  EXPECT_THAT(actions.delete_backups, IsEmpty());
+}
