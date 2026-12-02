@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <format>
 #include <limits>
 #include <memory>
 
 #include "SDL3/SDL.h"  // IWYU pragma: keep
-#include "absl/cleanup/cleanup.h"
 #include "absl/strings/ascii.h"
 #include "aim/common/imgui_ext.h"
 #include "aim/common/name_util.h"
@@ -45,9 +45,10 @@ namespace {
 constexpr const i16 kReplayFps = 240;
 constexpr const i16 kStaticReplayFps = 480;
 constexpr const int kDefaultTargetRenderFps = 1200;
+constexpr const double kWaitingForClickMaxRenderFps = 120.0;
 constexpr const i64 kClickDebounceMicros = 3 * 1000;
 // Maximum amount of time on "click to start" screen before exiting back to menu.
-constexpr const i64 kMaxWaitTimeMicros = SecondsToMicros(60 * 2);
+constexpr const i64 kMaxWaitTimeNanos = SecondsToMicros(60 * 2) * 1000;
 
 bool RequiresPerFrameTargetData(const ScenarioDef& def) {
   // Does the scenario require position, radius, health to change after the target has been added?
@@ -185,7 +186,8 @@ void Scenario::RefreshState() {
   settings_ = app_.settings_manager().GetCurrentSettingsForScenario(scenario_name_);
   app_.sound_manager().LoadSounds(settings_);
   float render_fps = FirstGreaterThanZero(settings_.max_render_fps(), kDefaultTargetRenderFps);
-  max_render_age_micros_ = (1 / (float)(render_fps + 1)) * 1000 * 1000;
+  timer_.SetTargetRenderFps(render_fps);
+  waiting_render_limiter_.SetTargetFps(std::min<double>(render_fps, kWaitingForClickMaxRenderFps));
   projection_ = GetPerspectiveTransformation(app_.screen_info(), def_.room().horizontal_fov());
 
   float dpi = app_.settings_manager().GetDpi();
@@ -368,6 +370,9 @@ void Scenario::OnAttach() {
   SDL_SetWindowRelativeMouseMode(app_.sdl_window(), true);
   RefreshState();
   timer_.StartLoop();
+  waiting_render_limiter_.Reset();
+  last_fps_snapshot_time_ns_ = -1;
+  rendered_frames_since_snapshot_ = 0;
   if (is_running()) {
     timer_.ResumeRun();
   }
@@ -442,11 +447,12 @@ void Scenario::OnTick() {
 }
 
 void Scenario::OnWaitingForClickTick() {
-  if (waiting_start_time_micros_ < 0) {
-    waiting_start_time_micros_ = GetNowEpochMicros();
+  timer_.OnStartFrame();
+  i64 now_ns = timer_.GetFrameStartNanos();
+  if (waiting_start_time_ns_ < 0) {
+    waiting_start_time_ns_ = now_ns;
   }
-  i64 wait_time_micros = GetNowEpochMicros() - waiting_start_time_micros_;
-  if (wait_time_micros > kMaxWaitTimeMicros) {
+  if ((now_ns - waiting_start_time_ns_) > kMaxWaitTimeNanos) {
     PopSelf();
     return;
   }
@@ -455,18 +461,21 @@ void Scenario::OnWaitingForClickTick() {
     BeginRunWithOptionalCountdown();
     return;
   }
-  look_at_ = camera_.GetLookAt();
-  timer_.OnStartFrame();
-  bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
-  if (!do_render) {
+  if (!waiting_render_limiter_.ShouldRender(now_ns)) {
+    i64 remaining_ns = waiting_render_limiter_.TimeUntilNextFrameNanos(now_ns);
+    constexpr i64 kMaxWaitSleepNanos = 2 * SDL_NS_PER_MS;
+    if (remaining_ns > 0) {
+      SDL_DelayNS(static_cast<Uint64>(std::min(remaining_ns, kMaxWaitSleepNanos)));
+    }
     return;
   }
   RenderContext ctx;
   if (!app_.renderer().AcquireSwapchain(&ctx)) {
+    SDL_DelayNS(SDL_NS_PER_MS);
     return;
   }
-  timer_.OnStartRender();
-  auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
+  look_at_ = camera_.GetLookAt();
+  waiting_render_limiter_.OnFrameRendered(timer_.GetElapsedFrameNanos());
 
   ImGui::NewSdlFrame();
   app_.BeginFullscreenWindow();
@@ -543,8 +552,7 @@ void Scenario::OnStartCountdownClickTick() {
 
   look_at_ = camera_.GetLookAt();
   timer_.OnStartFrame();
-  bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
-  if (!do_render) {
+  if (!timer_.ShouldRender()) {
     return;
   }
   RenderContext ctx;
@@ -552,7 +560,6 @@ void Scenario::OnStartCountdownClickTick() {
     return;
   }
   timer_.OnStartRender();
-  auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
 
   ImGui::NewSdlFrame();
   app_.BeginFullscreenWindow();
@@ -680,22 +687,31 @@ void Scenario::OnRunningTick() {
   current_times_.events_end = timer_.GetElapsedMicros();
 
   loop_count_++;
-  i64 now_micros = GetNowEpochMicros();
-  constexpr i64 snapshot_delta_micros = SecondsToMicros(0.5);
-  if (loop_count_ == 2000 ||
-      (now_micros - last_fps_snapshot_time_micros_) > snapshot_delta_micros) {
-    float elapsed_seconds = timer_.GetElapsedSeconds();
-    if (elapsed_seconds > 0) {
-      state_updates_per_second_ = (num_state_updates_ / elapsed_seconds) / 1000.0;
-    }
-    fps_ = (int)ImGui::GetIO().Framerate;
-    last_fps_snapshot_time_micros_ = now_micros;
-  }
-  // timer_.ResumeRun();
-
   // TODO: Should this be in OnTickStart so that it happens before event processing?
   timer_.OnStartFrame();
   current_times_.frame_number = loop_count_;
+
+  i64 now_ns = timer_.GetFrameStartNanos();
+  if (last_fps_snapshot_time_ns_ < 0) {
+    last_fps_snapshot_time_ns_ = now_ns;
+  }
+  i64 snapshot_elapsed_ns = now_ns - last_fps_snapshot_time_ns_;
+  constexpr i64 kSnapshotDeltaNanos = SecondsToMicros(0.5) * 1000;
+  constexpr i64 kInitialSnapshotDeltaNanos = SecondsToMicros(0.1) * 1000;
+  bool should_update_snapshot =
+      snapshot_elapsed_ns >= kSnapshotDeltaNanos ||
+      (fps_ == 0 && rendered_frames_since_snapshot_ > 0 &&
+       snapshot_elapsed_ns >= kInitialSnapshotDeltaNanos);
+  if (should_update_snapshot) {
+    float elapsed_seconds = timer_.GetElapsedSeconds();
+    if (elapsed_seconds > 0) {
+      state_updates_per_second_ = (num_state_updates_ / elapsed_seconds) / 1000.0f;
+    }
+    double window_seconds = snapshot_elapsed_ns / 1'000'000'000.0;
+    fps_ = static_cast<int>(std::lround(rendered_frames_since_snapshot_ / window_seconds));
+    rendered_frames_since_snapshot_ = 0;
+    last_fps_snapshot_time_ns_ = now_ns;
+  }
 
   if (timer_.IsNewReplayFrame()) {
     // Store the look at vector before the mouse updates for the old frame.
@@ -729,9 +745,8 @@ void Scenario::OnRunningTick() {
   num_state_updates_++;
   current_times_.update_end = timer_.GetElapsedMicros();
 
-  // Render if enough time has elapsed since the last render.
-  bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > max_render_age_micros_;
-  if (!do_render) {
+  // Render if the next render deadline has been reached.
+  if (!timer_.ShouldRender()) {
     current_times_.render.start = 0;
     current_times_.render.end = 0;
     UpdatePerfStats();
@@ -750,7 +765,7 @@ void Scenario::OnRunningTick() {
   }
 
   timer_.OnStartRender();
-  auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
+  rendered_frames_since_snapshot_++;
 
   ImGui::NewSdlFrame();
   app_.BeginFullscreenWindow();

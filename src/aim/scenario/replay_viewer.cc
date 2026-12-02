@@ -423,8 +423,7 @@ class ReplayViewerScreen : public Screen {
     i64 now_micros = GetNowMicros();
     replay_view_->SeekForwardToTimeMicros(now_micros, settings_.sounds());
 
-    bool do_render = timer_.LastFrameRenderStartedMicrosAgo() > 2000;
-    if (!do_render) {
+    if (!timer_.ShouldRender()) {
       return;
     }
 
@@ -434,7 +433,6 @@ class ReplayViewerScreen : public Screen {
     }
 
     timer_.OnStartRender();
-    auto end_render_guard = absl::MakeCleanup([&] { timer_.OnEndRender(); });
 
     ImGui::NewSdlFrame();
     app_.BeginFullscreenWindow();
@@ -568,6 +566,7 @@ class ReplayViewerScreen : public Screen {
 
   void OnAttach() override {
     app_.SetPresentMode(settings_.present_mode());
+    timer_.SetTargetRenderFps(500);
     timer_.StartLoop();
     timer_.ResumeRun();
   }

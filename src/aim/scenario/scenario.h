@@ -162,13 +162,14 @@ class Scenario : public Screen {
   i64 num_state_updates_ = 0;
   float state_updates_per_second_ = 0;
   int fps_ = 0;
-  i64 last_fps_snapshot_time_micros_ = 0;
+  i64 last_fps_snapshot_time_ns_ = -1;
+  i64 rendered_frames_since_snapshot_ = 0;
   float radians_per_dot_;
   Crosshair crosshair_;
   float crosshair_size_;
   bool is_click_held_ = false;
   std::vector<DelayedTask> delayed_tasks_;
-  i64 max_render_age_micros_;
+  FrameLimiter waiting_render_limiter_;
 
   Stopwatch start_countdown_stopwatch_;
 
@@ -188,7 +189,7 @@ class Scenario : public Screen {
   const CreateScenarioParams create_params_;
   ImU32 health_color_;
   ImU32 health_background_color_;
-  i64 waiting_start_time_micros_ = -1;
+  i64 waiting_start_time_ns_ = -1;
   float target_score_ = 0;
   std::string shot_type_string_;
   bool force_enable_movement_ = false;

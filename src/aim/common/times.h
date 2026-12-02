@@ -52,6 +52,7 @@ class Stopwatch {
   }
 
   std::chrono::steady_clock::duration GetElapsed() const;
+  i64 GetElapsedNanos() const;
   i64 GetElapsedMicros() const;
   float GetElapsedSeconds() const;
 
@@ -90,6 +91,25 @@ class TimedInvoker {
   TimedInvokerParams params_;
   i64 last_invoke_time_micros_ = 0;
   std::function<void()> fn_;
+};
+
+// Drift-free nanosecond deadline scheduler for frame rate limiting.
+class FrameLimiter {
+ public:
+  FrameLimiter() = default;
+  explicit FrameLimiter(double target_fps);
+
+  void SetTargetFps(double target_fps);
+  void Reset();
+
+  bool ShouldRender(i64 now_ns) const;
+  i64 TimeUntilNextFrameNanos(i64 now_ns) const;
+  void OnFrameRendered(i64 now_ns);
+
+ private:
+  double frame_period_ns_ = 0.0;
+  double next_frame_time_ns_ = 0.0;
+  bool has_rendered_ = false;
 };
 
 }  // namespace aim

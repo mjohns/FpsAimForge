@@ -54,6 +54,11 @@ void Stopwatch::AddElapsedSeconds(float value) {
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(seconds);
 }
 
+i64 Stopwatch::GetElapsedNanos() const {
+  auto elapsed = GetElapsed();
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+}
+
 i64 Stopwatch::GetElapsedMicros() const {
   auto elapsed = GetElapsed();
   return std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
@@ -93,6 +98,59 @@ void TimedInvoker::Invoke(i64 now_micros) {
   last_invoke_time_micros_ = now_micros;
   if (fn_) {
     fn_();
+  }
+}
+
+FrameLimiter::FrameLimiter(double target_fps) {
+  SetTargetFps(target_fps);
+}
+
+void FrameLimiter::SetTargetFps(double target_fps) {
+  double new_period_ns = target_fps > 0.0 ? (1'000'000'000.0 / target_fps) : 0.0;
+  if (new_period_ns != frame_period_ns_) {
+    frame_period_ns_ = new_period_ns;
+    Reset();
+  }
+}
+
+void FrameLimiter::Reset() {
+  has_rendered_ = false;
+  next_frame_time_ns_ = 0.0;
+}
+
+bool FrameLimiter::ShouldRender(i64 now_ns) const {
+  if (!has_rendered_ || frame_period_ns_ <= 0.0) {
+    return true;
+  }
+  return static_cast<double>(now_ns) >= next_frame_time_ns_;
+}
+
+i64 FrameLimiter::TimeUntilNextFrameNanos(i64 now_ns) const {
+  if (!has_rendered_ || frame_period_ns_ <= 0.0) {
+    return 0;
+  }
+  double remaining = next_frame_time_ns_ - static_cast<double>(now_ns);
+  if (remaining <= 0.0) {
+    return 0;
+  }
+  return static_cast<i64>(remaining);
+}
+
+void FrameLimiter::OnFrameRendered(i64 now_ns) {
+  if (frame_period_ns_ <= 0.0) {
+    has_rendered_ = true;
+    return;
+  }
+  if (!has_rendered_) {
+    has_rendered_ = true;
+    next_frame_time_ns_ = static_cast<double>(now_ns) + frame_period_ns_;
+    return;
+  }
+  next_frame_time_ns_ += frame_period_ns_;
+  if (next_frame_time_ns_ <= static_cast<double>(now_ns)) {
+    // Resync when at least one full frame behind (stall, pause, or GPU/VSync-bound)
+    // to prevent back-to-back catch-up renders.
+    next_frame_time_ns_ = static_cast<double>(now_ns) + frame_period_ns_;
   }
 }
 

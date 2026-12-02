@@ -12,8 +12,10 @@ ScenarioTimer::ScenarioTimer(int replay_fps) : replay_fps_(replay_fps > 0 ? repl
 
 void ScenarioTimer::StartLoop() {
   frame_stopwatch_.Start();
-  previous_frame_start_time_micros_ = frame_stopwatch_.GetElapsedMicros();
-  frame_start_time_micros_ = frame_stopwatch_.GetElapsedMicros();
+  i64 now_ns = frame_stopwatch_.GetElapsedNanos();
+  previous_frame_start_time_ns_ = now_ns;
+  frame_start_time_ns_ = now_ns;
+  render_limiter_.Reset();
 }
 
 void ScenarioTimer::OnStartFrame() {
@@ -21,20 +23,12 @@ void ScenarioTimer::OnStartFrame() {
   is_new_replay_frame_ = new_replay_frame_number != replay_frame_number_;
   replay_frame_number_ = new_replay_frame_number;
 
-  previous_frame_start_time_micros_ = frame_start_time_micros_;
-  frame_start_time_micros_ = frame_stopwatch_.GetElapsedMicros();
+  previous_frame_start_time_ns_ = frame_start_time_ns_;
+  frame_start_time_ns_ = frame_stopwatch_.GetElapsedNanos();
 }
 
 void ScenarioTimer::OnStartRender() {
-  render_start_time_micros_ = frame_stopwatch_.GetElapsedMicros();
-}
-
-void ScenarioTimer::OnEndRender() {
-  render_end_time_micros_ = frame_stopwatch_.GetElapsedMicros();
-}
-
-i64 ScenarioTimer::LastFrameRenderStartedMicrosAgo() {
-  return frame_stopwatch_.GetElapsedMicros() - render_start_time_micros_;
+  render_limiter_.OnFrameRendered(frame_stopwatch_.GetElapsedNanos());
 }
 
 }  // namespace aim
