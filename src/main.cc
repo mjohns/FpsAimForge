@@ -37,8 +37,11 @@ int main(int argc, char* argv[]) {
   auto existing_pid_with_lock = process_lock->CreateLockFile();
   if (existing_pid_with_lock) {
     std::string error_msg =
-        std::format("An existing instance of FpsAimForge is already running with process id: {}",
-                    *existing_pid_with_lock);
+        *existing_pid_with_lock > 0
+            ? std::format(
+                  "An existing instance of FpsAimForge is already running with process id: {}",
+                  *existing_pid_with_lock)
+            : "An existing instance of FpsAimForge is already running.";
     SDL_ShowSimpleMessageBox(
         SDL_MESSAGEBOX_ERROR, "FpsAimForge already open", error_msg.c_str(), nullptr);
     return 0;

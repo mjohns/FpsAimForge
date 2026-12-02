@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <type_traits>
 
 #include "absl/strings/match.h"
 #include "aim/common/log.h"
@@ -278,42 +279,150 @@ std::optional<std::filesystem::file_time_type> GetMostRecentUpdateTime(
   return GetMostRecentUpdateTime(dirs);
 }
 
-void OpenFileInExplorer(const std::filesystem::path& path) {
+namespace {
+
+bool HasControlCharacters(const std::filesystem::path& path) {
+  using UnsignedChar = std::make_unsigned_t<std::filesystem::path::value_type>;
+  for (auto ch : path.native()) {
+    auto c = static_cast<UnsignedChar>(ch);
+    if (c < 0x20 || c == 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool HasQuoteOrControlCharacters(const std::filesystem::path& path) {
+  using UnsignedChar = std::make_unsigned_t<std::filesystem::path::value_type>;
+  for (auto ch : path.native()) {
+    auto c = static_cast<UnsignedChar>(ch);
+    if (c < 0x20 || c == 0x7f || c == '"') {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+std::optional<std::filesystem::path> ValidateExplorerFilePath(const std::filesystem::path& path) {
+  if (path.empty() || HasQuoteOrControlCharacters(path)) {
+    return std::nullopt;
+  }
+  std::error_code ec;
+  std::filesystem::path abs_path = std::filesystem::absolute(path, ec);
+  if (ec || abs_path.empty()) {
+    return std::nullopt;
+  }
+  abs_path = abs_path.lexically_normal().make_preferred();
+  if (abs_path.empty() || !abs_path.is_absolute() || HasQuoteOrControlCharacters(abs_path)) {
+    return std::nullopt;
+  }
+  // Reject trailing separators / drive roots so Windows explorer "/select,\"...\"" cannot be
+  // escaped by a trailing backslash.
+  if (!abs_path.has_filename()) {
+    return std::nullopt;
+  }
+  if (!std::filesystem::exists(abs_path, ec) || ec) {
+    return std::nullopt;
+  }
+  return abs_path;
+}
+
+std::optional<std::filesystem::path> ValidateExplorerFolderPath(const std::filesystem::path& path) {
+  if (path.empty() || HasControlCharacters(path)) {
+    return std::nullopt;
+  }
+  std::error_code ec;
+  std::filesystem::path abs_path = std::filesystem::absolute(path, ec);
+  if (ec || abs_path.empty()) {
+    return std::nullopt;
+  }
+  abs_path = abs_path.lexically_normal().make_preferred();
+  if (abs_path.empty() || !abs_path.is_absolute() || HasControlCharacters(abs_path)) {
+    return std::nullopt;
+  }
+#ifndef _WIN32
+  std::string path_str = abs_path.string();
+  if (path_str.empty() || path_str[0] != '/') {
+    return std::nullopt;
+  }
+#endif
+  if (!std::filesystem::is_directory(abs_path, ec) || ec) {
+    return std::nullopt;
+  }
+  return abs_path;
+}
+
+bool OpenFileInExplorer(const std::filesystem::path& path) {
+  auto validated = ValidateExplorerFilePath(path);
+  if (!validated) {
+    Logger::get()->warn("Refusing to open invalid file path in explorer");
+    return false;
+  }
 #ifdef _WIN32
-  std::wstring arguments = L"/select, \"" + path.wstring() + L"\"";
-  ShellExecuteW(NULL, L"open", L"explorer", arguments.c_str(), NULL, SW_SHOWNORMAL);
+  std::wstring arguments = L"/select,\"" + validated->wstring() + L"\"";
+  HINSTANCE result =
+      ShellExecuteW(NULL, L"open", L"explorer.exe", arguments.c_str(), NULL, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(result) > 32;
+#else
+  return false;
 #endif
 }
 
-void OpenFolderInExplorer(const std::filesystem::path& fs_path) {
+bool OpenFolderInExplorer(const std::filesystem::path& fs_path) {
+  auto validated = ValidateExplorerFolderPath(fs_path);
+  if (!validated) {
+    Logger::get()->warn("Refusing to open invalid folder path in explorer");
+    return false;
+  }
 #ifdef _WIN32
-  ShellExecuteW(NULL, L"open", fs_path.c_str(), NULL, NULL, SW_SHOWNORMAL);
+  HINSTANCE result = ShellExecuteW(NULL, L"explore", validated->c_str(), NULL, NULL, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(result) > 32;
 #elif __APPLE__
-  RunPosixSystemCommand("open", {fs_path.string()});
+  return RunPosixSystemCommand("open", {validated->string()});
 #else
-  RunPosixSystemCommand("xdg-open", {fs_path.string()});
+  return RunPosixSystemCommand("xdg-open", {validated->string()});
 #endif
 }
 
 void MoveFileToTrash(const std::filesystem::path& fs_path) {
-  std::string path = fs_path.string();
+  if (fs_path.empty()) {
+    return;
+  }
+  std::error_code ec;
+  std::filesystem::path abs_path = std::filesystem::absolute(fs_path, ec);
+  if (ec || abs_path.empty()) {
+    Logger::get()->warn("Unable to resolve path to move to trash");
+    return;
+  }
+  abs_path = abs_path.lexically_normal();
+  auto status = std::filesystem::symlink_status(abs_path, ec);
+  if (ec || !std::filesystem::exists(status)) {
+    return;
+  }
 
 #ifdef _WIN32
-  // Path must be double-null terminated for SHFileOperation
-  path.append(1, '\0');
+  std::wstring wpath = abs_path.make_preferred().wstring();
+  if (wpath.find(L'\0') != std::wstring::npos) {
+    Logger::get()->warn("Refusing to move path with NUL character to trash");
+    return;
+  }
+  // Path must be double-null terminated for SHFileOperationW.
+  wpath.push_back(L'\0');
 
-  SHFILEOPSTRUCTA file_op = {0};
+  SHFILEOPSTRUCTW file_op = {};
   file_op.wFunc = FO_DELETE;
-  file_op.pFrom = path.c_str();
-  file_op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION;  // FOF_ALLOWUNDO makes it go to trash
-  SHFileOperationA(&file_op);
+  file_op.pFrom = wpath.c_str();
+  file_op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+  SHFileOperationW(&file_op);
 #elif __APPLE__
   // TODO: Support actual trash on apple
-  std::filesystem::remove(fs_path);
+  std::filesystem::remove(abs_path, ec);
 #else
-  if (!RunPosixSystemCommand("gio", {"trash", path})) {
+  if (!RunPosixSystemCommand("gio", {"trash", "--", abs_path.string()})) {
     // Fall back to just trying a real delete.
-    std::filesystem::remove(fs_path);
+    std::filesystem::remove(abs_path, ec);
   }
 #endif
 }

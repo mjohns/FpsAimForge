@@ -21,6 +21,7 @@ set(TEST_SOURCES
   "files_test.cc"
   "http_test.cc"
   "log_test.cc"
+  "process_lock_test.cc"
   "replay_test.cc"
   "system_test.cc"
 )

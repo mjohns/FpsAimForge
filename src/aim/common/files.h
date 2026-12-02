@@ -46,8 +46,16 @@ std::optional<std::filesystem::file_time_type> GetMostRecentUpdateTime(
 std::optional<std::filesystem::file_time_type> GetMostRecentUpdateTime(
     const std::filesystem::path& dir1, const std::filesystem::path& dir2);
 
-void OpenFileInExplorer(const std::filesystem::path& path);
-void OpenFolderInExplorer(const std::filesystem::path& path);
+// Validates and normalizes |path| for opening/selecting in the OS file explorer.
+// Rejects non-existent paths, control characters, quotes, and paths without a filename.
+std::optional<std::filesystem::path> ValidateExplorerFilePath(const std::filesystem::path& path);
+
+// Validates and normalizes |path| for opening a directory in the OS file explorer.
+// Rejects non-directory paths, control characters, and non-absolute normalized paths.
+std::optional<std::filesystem::path> ValidateExplorerFolderPath(const std::filesystem::path& path);
+
+bool OpenFileInExplorer(const std::filesystem::path& path);
+bool OpenFolderInExplorer(const std::filesystem::path& path);
 
 void MoveFileToTrash(const std::filesystem::path& path);
 

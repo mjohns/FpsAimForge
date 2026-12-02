@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,13 +18,14 @@ class ProcessLock {
  public:
   virtual ~ProcessLock() {}
 
-  // Returns an existing process that holds the lock or empty if this process has succesfully
-  // created the lock.
+  // Returns an existing process ID that holds the lock (or 0 if the lock is held/unavailable and
+  // the PID could not be determined), or empty if this process has successfully acquired the lock.
   virtual std::optional<i64> CreateLockFile() = 0;
 
   virtual void ReleaseLockFile() = 0;
 };
 
 std::unique_ptr<ProcessLock> CreateProcessLock();
+std::unique_ptr<ProcessLock> CreateProcessLock(const std::filesystem::path& lock_file_path);
 
 }  // namespace aim

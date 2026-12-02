@@ -171,3 +171,66 @@ TEST(FilesTest, SettingsManagerRejectsThemeAndCrosshairTraversal) {
   std::error_code ec;
   std::filesystem::remove_all(root, ec);
 }
+
+TEST(FilesTest, ValidateExplorerFilePathRejectsUnsafeAndMissingPaths) {
+  auto root = MakeUniqueTempDir("fpsaimforge_explorer_file_test");
+  auto existing_file = root / "sample.txt";
+  ASSERT_TRUE(WriteStringToFile(existing_file, "hello"));
+
+  auto ok = ValidateExplorerFilePath(existing_file);
+  ASSERT_TRUE(ok.has_value());
+  EXPECT_TRUE(ok->is_absolute());
+  EXPECT_EQ(*ok, std::filesystem::absolute(existing_file).lexically_normal().make_preferred());
+
+  // Missing, empty, trailing separator, quotes, and control characters must be rejected.
+  EXPECT_FALSE(ValidateExplorerFilePath("").has_value());
+  EXPECT_FALSE(ValidateExplorerFilePath(root / "does_not_exist.txt").has_value());
+  EXPECT_FALSE(ValidateExplorerFilePath(root / "").has_value());
+  EXPECT_FALSE(ValidateExplorerFilePath(root / "bad\"quote.txt").has_value());
+  EXPECT_FALSE(ValidateExplorerFilePath(root / "bad\nnewline.txt").has_value());
+  EXPECT_FALSE(ValidateExplorerFilePath(std::filesystem::path(std::string("a\0b", 3))).has_value());
+
+  EXPECT_FALSE(OpenFileInExplorer(""));
+  EXPECT_FALSE(OpenFileInExplorer(root / "does_not_exist.txt"));
+  EXPECT_FALSE(OpenFileInExplorer(root / "bad\"quote.txt"));
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
+
+TEST(FilesTest, ValidateExplorerFolderPathRequiresDirectory) {
+  auto root = MakeUniqueTempDir("fpsaimforge_explorer_folder_test");
+  auto sub_dir = root / "subdir";
+  ASSERT_TRUE(CreateDirectories(sub_dir));
+  auto regular_file = root / "not_a_dir.exe";
+  ASSERT_TRUE(WriteStringToFile(regular_file, "payload"));
+
+  auto ok = ValidateExplorerFolderPath(sub_dir);
+  ASSERT_TRUE(ok.has_value());
+  EXPECT_TRUE(ok->is_absolute());
+  EXPECT_EQ(*ok, std::filesystem::absolute(sub_dir).lexically_normal().make_preferred());
+
+  // Regular files, non-existent paths, empty paths, flag-like paths, and control chars must fail.
+  EXPECT_FALSE(ValidateExplorerFolderPath("").has_value());
+  EXPECT_FALSE(ValidateExplorerFolderPath(regular_file).has_value());
+  EXPECT_FALSE(ValidateExplorerFolderPath(root / "missing_dir").has_value());
+  EXPECT_FALSE(ValidateExplorerFolderPath("-a").has_value());
+  EXPECT_FALSE(ValidateExplorerFolderPath("--help").has_value());
+  EXPECT_FALSE(ValidateExplorerFolderPath(root / "bad\r\ndir").has_value());
+
+  EXPECT_FALSE(OpenFolderInExplorer(""));
+  EXPECT_FALSE(OpenFolderInExplorer(regular_file));
+  EXPECT_FALSE(OpenFolderInExplorer(root / "missing_dir"));
+  EXPECT_FALSE(OpenFolderInExplorer("-a"));
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
+
+TEST(FilesTest, MoveFileToTrashHandlesMissingAndEmptyPathsSafely) {
+  EXPECT_NO_THROW(MoveFileToTrash(""));
+  auto root = MakeUniqueTempDir("fpsaimforge_trash_missing_test");
+  EXPECT_NO_THROW(MoveFileToTrash(root / "nonexistent_file.txt"));
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
