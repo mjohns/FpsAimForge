@@ -170,24 +170,25 @@ class GuideManagerImpl : public GuideManager {
       return false;
     }
 
-    if (guide_map_.contains(new_name)) {
+    if (old_name == new_name || guide_map_.contains(new_name)) {
+      return false;
+    }
+    auto it = guide_map_.find(old_name);
+    if (it == guide_map_.end()) {
       return false;
     }
     if (current_guide_name_ == old_name) {
       current_guide_name_ = new_name;
     }
-    auto it = guide_map_.find(old_name);
-    if (it != guide_map_.end()) {
-      GuideDef def = it->second.def;
-      guide_map_.erase(it);
+    GuideDef def = it->second.def;
+    guide_map_.erase(it);
 
-      auto& new_guide = guide_map_[new_name];
-      new_guide.name = new_name;
-      new_guide.def = def;
-      dirty_bundles_.insert(GetBundleName(old_name));
-      dirty_bundles_.insert(GetBundleName(new_name));
-      UpdateGuideListFromMap();
-    }
+    auto& new_guide = guide_map_[new_name];
+    new_guide.name = new_name;
+    new_guide.def = def;
+    dirty_bundles_.insert(GetBundleName(old_name));
+    dirty_bundles_.insert(GetBundleName(new_name));
+    UpdateGuideListFromMap();
     RenameGuideInAllGuides(old_name, new_name);
 
     for (auto& listener : rename_listeners_) {

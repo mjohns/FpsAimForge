@@ -63,3 +63,14 @@ TEST(GuideManagerTest, RenameGuide) {
   ASSERT_TRUE(guide.has_value());
   EXPECT_THAT(guide->def, EqualsProto(expected_updated_guide));
 }
+
+TEST(GuideManagerTest, RenameGuide_MissingOldNameReturnsFalseAndDoesNotNotifyListeners) {
+  auto mgr = CreateGuideManager();
+  int listener_calls = 0;
+  mgr->RegisterRenameListener([&](const std::string&, const std::string&) { ++listener_calls; });
+  mgr->ClearDirtyBundles();
+
+  EXPECT_FALSE(mgr->RenameGuide("B Missing", "B New"));
+  EXPECT_EQ(listener_calls, 0);
+  EXPECT_THAT(mgr->GetDirtyBundles(), ::testing::IsEmpty());
+}
