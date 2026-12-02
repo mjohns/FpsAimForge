@@ -52,3 +52,24 @@ TEST(ScenarioManagerTest, GetEvaluatedScenarioDef_SelfReferenceWithDynamicSuffix
   auto maybe_def = mgr->GetEvaluatedScenarioDef(name);
   ASSERT_THAT(maybe_def, Eq(std::nullopt));
 }
+
+TEST(ScenarioManagerTest, RenameScenario_MissingOldNameReturnsFalseAndDoesNotNotifyListeners) {
+  auto mgr = CreateScenarioManager();
+  int listener_calls = 0;
+  mgr->RegisterRenameListener([&](const std::string&, const std::string&) { ++listener_calls; });
+  mgr->ClearDirtyBundles();
+
+  EXPECT_FALSE(mgr->RenameScenario("B Missing", "B New"));
+  EXPECT_EQ(listener_calls, 0);
+  EXPECT_THAT(mgr->GetDirtyBundles(), IsEmpty());
+}
+
+TEST(ScenarioManagerTest, GetReferencingScenarios_IgnoresNonReferenceScenarios) {
+  auto mgr = CreateScenarioManager();
+  ScenarioDef def;
+  def.mutable_room()->mutable_simple_room()->set_height(10);
+  mgr->UpdateScenario("B S1", def);
+  mgr->UpdateScenario("B S2", def);
+
+  EXPECT_THAT(mgr->GetReferencingScenarios(""), IsEmpty());
+}

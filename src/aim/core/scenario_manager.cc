@@ -176,17 +176,18 @@ class ScenarioManagerImpl : public ScenarioManager {
     if (old_name == new_name || scenario_map_.contains(new_name)) {
       return false;
     }
+    auto old_item = scenario_map_.find(old_name);
+    if (old_item == scenario_map_.end()) {
+      return false;
+    }
     if (current_scenario_name_ == old_name) {
       current_scenario_name_ = new_name;
     }
 
-    auto old_item = scenario_map_.find(old_name);
-    if (old_item != scenario_map_.end()) {
-      ScenarioCacheItem moved_item = std::move(old_item->second);
-      moved_item.name = new_name;
-      scenario_map_.erase(old_item);
-      scenario_map_[new_name] = std::move(moved_item);
-    }
+    ScenarioCacheItem moved_item = std::move(old_item->second);
+    moved_item.name = new_name;
+    scenario_map_.erase(old_item);
+    scenario_map_[new_name] = std::move(moved_item);
 
     for (auto& listener : scenario_rename_listeners_) {
       listener(old_name, new_name);
@@ -240,9 +241,13 @@ class ScenarioManagerImpl : public ScenarioManager {
     std::vector<std::string> result;
     result.reserve(30);
     std::string base_name = GetNameInfo(scenario_name).base_name;
+    if (base_name.empty()) {
+      return result;
+    }
     for (const auto& entry : scenario_map_) {
       const ScenarioCacheItem& cache_item = entry.second;
-      if (GetNameInfo(cache_item.def.reference_def().scenario_name()).base_name == base_name) {
+      if (cache_item.def.has_reference_def() &&
+          GetNameInfo(cache_item.def.reference_def().scenario_name()).base_name == base_name) {
         result.push_back(cache_item.name);
       }
     }
