@@ -240,7 +240,11 @@ class ProcessLockImpl : public ProcessLock {
       int err = errno;
       std::optional<i64> existing_pid = ReadPidFromFd(fd);
       close(fd);
-      if (err != EWOULDBLOCK && err != EAGAIN) {
+      bool log_error = err != EWOULDBLOCK;
+#if EAGAIN != EWOULDBLOCK
+      log_error = is_err != EWOULDBLOCK && err != EAGAIN;
+#endif
+      if (log_error) {
         Logger::get()->warn("Failed to acquire process lock: errno {}", err);
       }
       return existing_pid.value_or(0);
