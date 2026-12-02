@@ -133,25 +133,24 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   std::vector<std::string> ListCrosshairs() override {
-    if (!std::filesystem::exists(crosshair_dir_) ||
-        !std::filesystem::is_directory(crosshair_dir_)) {
+    std::vector<std::string> valid_crosshair_names;
+    for (const auto& path : ListFilesInDirectory(crosshair_dir_)) {
+      std::string filename = PathToUtf8(path.filename());
+      if (filename.ends_with(".json")) {
+        valid_crosshair_names.emplace_back(absl::StripSuffix(filename, ".json"));
+      }
+    }
+    if (valid_crosshair_names.empty()) {
       return {};
     }
 
-    std::vector<std::string> valid_crosshair_names;
-    for (const auto& entry : std::filesystem::directory_iterator(crosshair_dir_)) {
-      std::string filename = entry.path().filename().string();
-      if (std::filesystem::is_regular_file(entry) && filename.ends_with(".json")) {
-        std::string name(absl::StripSuffix(filename, ".json"));
-        valid_crosshair_names.push_back(name);
-      }
-    }
-
     std::vector<std::string> names;
-    auto recent_crosshairs = history_manager_->GetRecentUniqueNames(ObjectType::CROSSHAIR, 10);
-    for (auto& crosshair_name : recent_crosshairs) {
-      if (VectorContains(valid_crosshair_names, crosshair_name)) {
-        names.push_back(crosshair_name);
+    if (history_manager_ != nullptr) {
+      auto recent_crosshairs = history_manager_->GetRecentUniqueNames(ObjectType::CROSSHAIR, 10);
+      for (auto& crosshair_name : recent_crosshairs) {
+        if (VectorContains(valid_crosshair_names, crosshair_name)) {
+          names.push_back(crosshair_name);
+        }
       }
     }
 
@@ -177,24 +176,24 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   std::vector<std::string> ListThemes() override {
-    if (!std::filesystem::exists(theme_dir_) || !std::filesystem::is_directory(theme_dir_)) {
+    std::vector<std::string> all_theme_names;
+    for (const auto& path : ListFilesInDirectory(theme_dir_)) {
+      std::string filename = PathToUtf8(path.filename());
+      if (filename.ends_with(".json")) {
+        all_theme_names.emplace_back(absl::StripSuffix(filename, ".json"));
+      }
+    }
+    if (all_theme_names.empty()) {
       return {};
     }
 
-    std::vector<std::string> all_theme_names;
-    for (const auto& entry : std::filesystem::directory_iterator(theme_dir_)) {
-      std::string filename = entry.path().filename().string();
-      if (std::filesystem::is_regular_file(entry) && filename.ends_with(".json")) {
-        std::string name(absl::StripSuffix(filename, ".json"));
-        all_theme_names.push_back(name);
-      }
-    }
-
     std::vector<std::string> theme_names;
-    auto recent_themes = history_manager_->GetRecentViews(ObjectType::THEME, 20);
-    for (auto& recent_theme : recent_themes) {
-      if (VectorContains(all_theme_names, recent_theme.name)) {
-        theme_names.push_back(recent_theme.name);
+    if (history_manager_ != nullptr) {
+      auto recent_themes = history_manager_->GetRecentViews(ObjectType::THEME, 20);
+      for (auto& recent_theme : recent_themes) {
+        if (VectorContains(all_theme_names, recent_theme.name)) {
+          theme_names.push_back(recent_theme.name);
+        }
       }
     }
 
@@ -207,15 +206,11 @@ class SettingsManagerImpl : public SettingsManager {
   }
 
   std::vector<std::string> ListTextures() override {
-    if (!std::filesystem::exists(texture_dir_) || !std::filesystem::is_directory(texture_dir_)) {
-      return {};
-    }
     std::vector<std::string> texture_names;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(texture_dir_, ec)) {
-      std::string filename = entry.path().filename().string();
-      if (std::filesystem::is_regular_file(entry, ec) && filename.ends_with(".png")) {
-        texture_names.push_back(filename);
+    for (const auto& path : ListFilesInDirectory(texture_dir_)) {
+      std::string filename = PathToUtf8(path.filename());
+      if (filename.ends_with(".png")) {
+        texture_names.push_back(std::move(filename));
       }
     }
     return texture_names;
@@ -229,13 +224,10 @@ class SettingsManagerImpl : public SettingsManager {
 
     Crosshair crosshair = GetDefaultCrosshair();
     auto maybe_path = GetCrosshairPath(name);
-    if (maybe_path) {
-      std::error_code ec;
-      if (std::filesystem::exists(*maybe_path, ec) && !ec) {
-        if (!ReadJsonMessageFromFile(*maybe_path, &crosshair)) {
-          Logger::get()->warn("Unable to parse crosshair json file for {}", name);
-          crosshair = GetDefaultCrosshair();
-        }
+    if (maybe_path && PathExists(*maybe_path)) {
+      if (!ReadJsonMessageFromFile(*maybe_path, &crosshair)) {
+        Logger::get()->warn("Unable to parse crosshair json file for {}", name);
+        crosshair = GetDefaultCrosshair();
       }
     }
 
@@ -246,20 +238,12 @@ class SettingsManagerImpl : public SettingsManager {
 
   bool CrosshairExists(const std::string& name) override {
     auto maybe_path = GetCrosshairPath(name);
-    if (!maybe_path) {
-      return false;
-    }
-    std::error_code ec;
-    return std::filesystem::exists(*maybe_path, ec) && !ec;
+    return maybe_path && PathExists(*maybe_path);
   }
 
   bool ThemeExists(const std::string& name) override {
     auto maybe_path = GetThemePath(name);
-    if (!maybe_path) {
-      return false;
-    }
-    std::error_code ec;
-    return std::filesystem::exists(*maybe_path, ec) && !ec;
+    return maybe_path && PathExists(*maybe_path);
   }
 
   bool SaveCrosshair(const std::string& name, const Crosshair& crosshair) override {
@@ -282,8 +266,7 @@ class SettingsManagerImpl : public SettingsManager {
       Logger::get()->warn("Refusing to delete crosshair with invalid name \"{}\"", name);
       return false;
     }
-    std::error_code ec;
-    return std::filesystem::remove(*maybe_path, ec);
+    return RemoveFile(*maybe_path);
   }
 
   void RenameCrosshair(const std::string& old_name, const std::string& new_name) override {
@@ -330,18 +313,17 @@ class SettingsManagerImpl : public SettingsManager {
     if (!maybe_path) {
       return GetDefaultTheme();
     }
-    std::error_code ec;
-    if (std::filesystem::exists(*maybe_path, ec) && !ec) {
+    if (PathExists(*maybe_path)) {
       Theme theme;
       if (ReadJsonMessageFromFile(*maybe_path, &theme)) {
         if (!theme.has_health_bar()) {
           *theme.mutable_health_bar() = GetDefaultHealthBarAppearance();
         }
-        ThemeCacheEntry entry;
-        entry.theme = theme;
-        entry.file_path = *maybe_path;
-        entry.last_modified_time = std::filesystem::last_write_time(*maybe_path, ec);
-        if (!ec) {
+        if (auto last_modified = GetLastWriteTime(*maybe_path)) {
+          ThemeCacheEntry entry;
+          entry.theme = theme;
+          entry.file_path = *maybe_path;
+          entry.last_modified_time = *last_modified;
           theme_cache_[theme_name] = entry;
         }
         return theme;
@@ -379,8 +361,7 @@ class SettingsManagerImpl : public SettingsManager {
       Logger::get()->warn("Refusing to delete theme with invalid name \"{}\"", name);
       return false;
     }
-    std::error_code ec;
-    return std::filesystem::remove(*maybe_path, ec);
+    return RemoveFile(*maybe_path);
   }
 
   void RenameTheme(const std::string& old_name, const std::string& new_name) override {
@@ -404,9 +385,8 @@ class SettingsManagerImpl : public SettingsManager {
     bool something_changed = false;
     for (auto& map_entry : theme_cache_) {
       auto& cache_entry = map_entry.second;
-      std::error_code ec;
-      auto last_modified_time = std::filesystem::last_write_time(cache_entry.file_path, ec);
-      if (ec || last_modified_time > cache_entry.last_modified_time) {
+      auto last_modified_time = GetLastWriteTime(cache_entry.file_path);
+      if (!last_modified_time || *last_modified_time > cache_entry.last_modified_time) {
         Logger::get()->info("Invalidate theme cache entry for {}", map_entry.first);
         something_changed = true;
       }

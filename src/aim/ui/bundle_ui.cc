@@ -4,6 +4,7 @@
 #include "absl/strings/ascii.h"
 #include "aim/common/files.h"
 #include "aim/common/imgui_ext.h"
+#include "aim/common/log.h"
 #include "aim/common/mat_icons.h"
 #include "aim/common/system.h"
 #include "aim/core/application.h"
@@ -227,8 +228,8 @@ class UpdateBundlePackInfoDialog {
       if (!target_file) {
         return "Invalid bundle pack name";
       }
-      std::error_code ec;
-      if (source_file && std::filesystem::exists(*source_file, ec) && !ec) {
+      if (source_file && PathExists(*source_file)) {
+        std::error_code ec;
         std::filesystem::rename(*source_file, *target_file, ec);
         if (ec) {
           return "Failed to rename existing bundle file";
@@ -422,14 +423,23 @@ class BundleUiComponentImpl : public BundleUiComponent {
 
     if (is_default_pack) {
       if (ImGui::Button(std::format("{} Reset default pack", icons::kRefresh))) {
-        auto src_pack_path =
-            app_.file_system().GetBasePath("resources/bundles") / kDefaultBundlePackFilename;
-        auto dest_pack_path =
-            app_.file_system().GetUserDataPath("bundles") / kDefaultBundlePackFilename;
-        if (std::filesystem::exists(src_pack_path)) {
-          std::filesystem::copy(
-              src_pack_path, dest_pack_path, std::filesystem::copy_options::overwrite_existing);
-          app_.bundle_manager().LoadBundlesFromDisk();
+        auto src_dir = app_.file_system().GetBasePath("resources/bundles");
+        auto dest_dir = app_.file_system().GetUserDataPath("bundles");
+        if (!src_dir.empty() && !dest_dir.empty()) {
+          auto src_pack_path = src_dir / kDefaultBundlePackFilename;
+          auto dest_pack_path = dest_dir / kDefaultBundlePackFilename;
+          if (PathExists(src_pack_path)) {
+            std::error_code ec;
+            std::filesystem::copy(src_pack_path,
+                                  dest_pack_path,
+                                  std::filesystem::copy_options::overwrite_existing,
+                                  ec);
+            if (ec) {
+              Logger::get()->warn("Failed to reset default pack: {}", ec.message());
+            } else {
+              app_.bundle_manager().LoadBundlesFromDisk();
+            }
+          }
         }
       }
       ImGui::SameLine();

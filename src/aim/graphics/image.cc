@@ -4,6 +4,7 @@
 #include <fstream>
 #include <vector>
 
+#include "aim/common/files.h"
 #include "aim/common/log.h"
 #include "wuffs_sdl_image.h"
 
@@ -69,12 +70,12 @@ bool IsValidImageDimensions(uint64_t width, uint64_t height) {
 }
 
 SDL_Surface* LoadImageSurface(const std::filesystem::path& path) {
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(path, ec) || ec) {
+  if (!PathIsRegularFile(path)) {
     Logger::get()->warn("Image file does not exist or is not a regular file: {}", path.string());
     return nullptr;
   }
 
+  std::error_code ec;
   uintmax_t file_size = std::filesystem::file_size(path, ec);
   if (ec || file_size == 0 || file_size > kMaxImageFileSizeBytes) {
     Logger::get()->warn("Refusing to load image {} with invalid file size: {} bytes",

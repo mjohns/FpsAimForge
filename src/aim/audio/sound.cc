@@ -5,6 +5,7 @@
 
 #include "SDL3_mixer/SDL_mixer.h"
 #include "aim/common/collections.h"
+#include "aim/common/files.h"
 #include "glm/common.hpp"
 
 namespace aim {
@@ -29,7 +30,7 @@ float ClampPitchModifier(float pitch_modifier) {
 }
 
 std::unique_ptr<Sound> Sound::Load(MIX_Mixer* mixer, const std::filesystem::path& sound_path) {
-  if (!std::filesystem::exists(sound_path)) {
+  if (!PathExists(sound_path)) {
     return {};
   }
   MIX_Audio* audio = MIX_LoadAudio(mixer, sound_path.string().c_str(), true);

@@ -409,7 +409,6 @@ class AimDbImpl : public AimDb {
       return false;
     }
 
-    std::error_code ec;
     if (backup_path.has_parent_path() && !CreateDirectories(backup_path.parent_path())) {
       Logger::get()->warn("Unable to create backup directory for {}", backup_path.string());
       return false;
@@ -419,11 +418,9 @@ class AimDbImpl : public AimDb {
     // atomically rename into place so a failed/interrupted backup cannot leave a corrupt file.
     std::filesystem::path temp_path =
         backup_path.parent_path() / (std::filesystem::path(".tmp_") += backup_path.filename());
-    std::filesystem::remove(temp_path, ec);
-    ec.clear();
+    RemoveFile(temp_path);
 
-    auto temp_u8 = temp_path.u8string();
-    std::string temp_utf8(reinterpret_cast<const char*>(temp_u8.data()), temp_u8.size());
+    std::string temp_utf8 = PathToUtf8(temp_path);
 
     sqlite3* dest_db = nullptr;
     int rc = sqlite3_open_v2(
@@ -435,7 +432,7 @@ class AimDbImpl : public AimDb {
       if (dest_db != nullptr) {
         sqlite3_close(dest_db);
       }
-      std::filesystem::remove(temp_path, ec);
+      RemoveFile(temp_path);
       return false;
     }
 
@@ -445,7 +442,7 @@ class AimDbImpl : public AimDb {
                           temp_utf8,
                           sqlite3_errmsg(dest_db));
       sqlite3_close(dest_db);
-      std::filesystem::remove(temp_path, ec);
+      RemoveFile(temp_path);
       return false;
     }
 
@@ -468,20 +465,20 @@ class AimDbImpl : public AimDb {
     if (step_rc != SQLITE_DONE || finish_rc != SQLITE_OK || close_rc != SQLITE_OK) {
       Logger::get()->warn(
           "SQLite backup failed (step={}, finish={}, close={})", step_rc, finish_rc, close_rc);
-      std::filesystem::remove(temp_path, ec);
+      RemoveFile(temp_path);
       return false;
     }
 
+    std::error_code ec;
     std::filesystem::rename(temp_path, backup_path, ec);
     if (ec) {
-      std::error_code rm_ec;
-      std::filesystem::remove(backup_path, rm_ec);
+      RemoveFile(backup_path);
       ec.clear();
       std::filesystem::rename(temp_path, backup_path, ec);
     }
     if (ec) {
       Logger::get()->warn("Failed to finalize aim.db backup rename: {}", ec.message());
-      std::filesystem::remove(temp_path, ec);
+      RemoveFile(temp_path);
       return false;
     }
 

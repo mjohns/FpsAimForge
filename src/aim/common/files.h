@@ -4,10 +4,20 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "google/protobuf/message.h"
 
 namespace aim {
+
+// Non-throwing filesystem helpers that return false / empty on any filesystem error.
+bool PathExists(const std::filesystem::path& path);
+bool PathIsDirectory(const std::filesystem::path& path);
+bool PathIsRegularFile(const std::filesystem::path& path);
+std::optional<std::filesystem::file_time_type> GetLastWriteTime(const std::filesystem::path& path);
+std::string PathToUtf8(const std::filesystem::path& path);
+std::vector<std::filesystem::path> ListFilesInDirectory(const std::filesystem::path& dir);
+bool RemoveFile(const std::filesystem::path& path);
 
 // Returns true if |name| is a single safe filename component with no path separators, traversal
 // segments, drive specifiers, control characters, or Windows-invalid/reserved names.

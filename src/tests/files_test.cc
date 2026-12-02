@@ -234,3 +234,90 @@ TEST(FilesTest, MoveFileToTrashHandlesMissingAndEmptyPathsSafely) {
   std::error_code ec;
   std::filesystem::remove_all(root, ec);
 }
+
+TEST(FilesTest, FilesystemHelpersDoNotThrowOnInvalidOrNonDirectoryPaths) {
+  auto root = MakeUniqueTempDir("fpsaimforge_nonthrowing_fs_test");
+  auto regular_file = root / "file.txt";
+  ASSERT_TRUE(WriteStringToFile(regular_file, "data"));
+
+  // Passing a regular file or invalid path to GetMostRecentUpdateTime must not throw.
+  EXPECT_NO_THROW({
+    EXPECT_FALSE(GetMostRecentUpdateTime(regular_file).has_value());
+    EXPECT_FALSE(GetMostRecentUpdateTime(root / "missing").has_value());
+    EXPECT_FALSE(GetMostRecentUpdateTime(root / "bad*path?<>|").has_value());
+  });
+
+  // Reading missing or invalid-character paths must not throw.
+  EXPECT_NO_THROW({
+    EXPECT_FALSE(ReadFileContentAsString(root / "bad*path?<>|").has_value());
+    Theme theme;
+    EXPECT_FALSE(ReadBinaryMessageFromFile(root / "bad*path?<>|", &theme));
+  });
+
+  // SettingsManager directory listing on non-existent / file / invalid paths must not throw.
+  auto mgr = CreateSettingsManager(root / "settings.json",
+                                   regular_file,
+                                   root / "bad*textures?<>|",
+                                   root / "missing_crosshairs",
+                                   nullptr,
+                                   nullptr);
+  EXPECT_NO_THROW({
+    EXPECT_TRUE(mgr->ListThemes().empty());
+    EXPECT_TRUE(mgr->ListTextures().empty());
+    EXPECT_TRUE(mgr->ListCrosshairs().empty());
+  });
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
+
+TEST(FilesTest, SafePathHelpersWorkAndNeverThrow) {
+  auto root = MakeUniqueTempDir("fpsaimforge_safe_path_helpers_test");
+  auto sub_dir = root / "subdir";
+  auto file_a = root / "a.txt";
+  auto file_b = root / "b.json";
+  auto missing = root / "missing.txt";
+  auto invalid = root / "bad*name?<>|";
+
+  ASSERT_TRUE(CreateDirectories(sub_dir));
+  ASSERT_TRUE(WriteStringToFile(file_a, "alpha"));
+  ASSERT_TRUE(WriteStringToFile(file_b, "{}"));
+
+  EXPECT_TRUE(PathExists(root));
+  EXPECT_TRUE(PathExists(file_a));
+  EXPECT_FALSE(PathExists(missing));
+  EXPECT_FALSE(PathExists(invalid));
+
+  EXPECT_TRUE(PathIsDirectory(root));
+  EXPECT_TRUE(PathIsDirectory(sub_dir));
+  EXPECT_FALSE(PathIsDirectory(file_a));
+  EXPECT_FALSE(PathIsDirectory(missing));
+  EXPECT_FALSE(PathIsDirectory(invalid));
+
+  EXPECT_TRUE(PathIsRegularFile(file_a));
+  EXPECT_FALSE(PathIsRegularFile(root));
+  EXPECT_FALSE(PathIsRegularFile(sub_dir));
+  EXPECT_FALSE(PathIsRegularFile(missing));
+  EXPECT_FALSE(PathIsRegularFile(invalid));
+
+  EXPECT_TRUE(GetLastWriteTime(file_a).has_value());
+  EXPECT_FALSE(GetLastWriteTime(missing).has_value());
+  EXPECT_FALSE(GetLastWriteTime(invalid).has_value());
+
+  EXPECT_EQ(PathToUtf8(file_a.filename()), "a.txt");
+
+  // ListFilesInDirectory returns only regular files and ignores subdirectories/errors.
+  auto listed = ListFilesInDirectory(root);
+  EXPECT_EQ(listed.size(), 2);
+  EXPECT_TRUE(ListFilesInDirectory(file_a).empty());
+  EXPECT_TRUE(ListFilesInDirectory(missing).empty());
+  EXPECT_TRUE(ListFilesInDirectory(invalid).empty());
+
+  EXPECT_TRUE(RemoveFile(file_a));
+  EXPECT_FALSE(PathExists(file_a));
+  EXPECT_FALSE(RemoveFile(file_a));
+  EXPECT_FALSE(RemoveFile(invalid));
+
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}

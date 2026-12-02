@@ -100,10 +100,20 @@ constexpr const int kMaxEventsToProcessPerFrame = 500;
 const char* kImguiIniFile = "imgui.ini";
 
 void CopyBundleFileIfNotExists(const char* file_name, FileSystem* fs) {
-  auto src = fs->GetBasePath("resources/bundles") / file_name;
-  auto dest = fs->GetUserDataPath("bundles") / file_name;
-  if (!std::filesystem::exists(dest) && std::filesystem::exists(src)) {
-    std::filesystem::copy(src, dest);
+  auto src_dir = fs->GetBasePath("resources/bundles");
+  auto dest_dir = fs->GetUserDataPath("bundles");
+  if (src_dir.empty() || dest_dir.empty()) {
+    return;
+  }
+  auto src = src_dir / file_name;
+  auto dest = dest_dir / file_name;
+  if (!PathExists(dest) && PathExists(src)) {
+    std::error_code ec;
+    std::filesystem::copy(src, dest, ec);
+    if (ec) {
+      Logger::get()->warn(
+          "Failed to copy {} to {}: {}", src.string(), dest.string(), ec.message());
+    }
   }
 }
 
@@ -111,13 +121,20 @@ void CopyInitialDirIfNotExists(const std::string& dir_name,
                                const std::string& dest_dir,
                                FileSystem* fs) {
   auto user_path = fs->GetUserDataPath(dest_dir);
-  if (std::filesystem::exists(user_path)) {
+  if (user_path.empty() || PathExists(user_path)) {
     return;
   }
   CreateDirectories(user_path);
   auto base_path = fs->GetBasePath("resources/" + dir_name);
-  if (std::filesystem::exists(base_path)) {
-    std::filesystem::copy(base_path, user_path, std::filesystem::copy_options::recursive);
+  if (!base_path.empty() && PathExists(base_path)) {
+    std::error_code ec;
+    std::filesystem::copy(base_path, user_path, std::filesystem::copy_options::recursive, ec);
+    if (ec) {
+      Logger::get()->warn("Failed to copy initial directory {} to {}: {}",
+                          base_path.string(),
+                          user_path.string(),
+                          ec.message());
+    }
   }
 }
 
@@ -174,12 +191,17 @@ class ApplicationImpl : public Application {
       const std::string logger_name = "aim";
       logger_ = spdlog::get(logger_name);
       if (!logger_) {
-        logger_ =
-            spdlog::rotating_logger_mt(logger_name,
-                                       file_system_->GetUserDataPath("logs/log_file.txt").string(),
-                                       max_size,
-                                       max_files);
-        logger_->flush_on(spdlog::level::warn);
+        try {
+          logger_ = spdlog::rotating_logger_mt(
+              logger_name,
+              file_system_->GetUserDataPath("logs/log_file.txt").string(),
+              max_size,
+              max_files);
+          logger_->flush_on(spdlog::level::warn);
+        } catch (const spdlog::spdlog_ex& ex) {
+          logger_ = Logger::getInstance().logger();
+          logger_->warn("Failed to initialize file logger: {}", ex.what());
+        }
       }
       Logger::getInstance().SetLogger(logger_);
 
@@ -647,7 +669,7 @@ class ApplicationImpl : public Application {
     GlobalInitializeHttp();
     http_initialized_ = true;
 
-    bool is_new_user = !std::filesystem::exists(file_system_->GetUserDataPath());
+    bool is_new_user = !PathExists(file_system_->GetUserDataPath());
 
     auto maybe_error = InitializeAimForgeFolder(file_system_.get());
     if (maybe_error) {
@@ -691,7 +713,7 @@ class ApplicationImpl : public Application {
         file_system_->GetBasePath("resources/textures"),
     };
     std::filesystem::path shader_dir = file_system_->GetBasePath("shaders/compiled");
-    if (!std::filesystem::exists(shader_dir)) {
+    if (shader_dir.empty() || !PathExists(shader_dir)) {
       return std::format("Compiled shader folder missing at \"{}\".", shader_dir.string());
     }
     renderer_ = CreateRenderer(
@@ -751,9 +773,7 @@ class ApplicationImpl : public Application {
       }
     }
     for (const std::filesystem::path& delete_backup : actions.delete_backups) {
-      std::error_code ec;
-      bool removed = std::filesystem::remove(delete_backup, ec);
-      if (!removed || ec) {
+      if (!RemoveFile(delete_backup)) {
         Logger::get()->warn("Failed to delete aim.db backup: {}", delete_backup.string());
       }
     }

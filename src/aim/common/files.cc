@@ -39,6 +39,62 @@ std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& dir) {
 
 }  // namespace
 
+bool PathExists(const std::filesystem::path& path) {
+  std::error_code ec;
+  return std::filesystem::exists(path, ec) && !ec;
+}
+
+bool PathIsDirectory(const std::filesystem::path& path) {
+  std::error_code ec;
+  return std::filesystem::is_directory(path, ec) && !ec;
+}
+
+bool PathIsRegularFile(const std::filesystem::path& path) {
+  std::error_code ec;
+  return std::filesystem::is_regular_file(path, ec) && !ec;
+}
+
+std::optional<std::filesystem::file_time_type> GetLastWriteTime(const std::filesystem::path& path) {
+  std::error_code ec;
+  auto time = std::filesystem::last_write_time(path, ec);
+  if (ec) {
+    return std::nullopt;
+  }
+  return time;
+}
+
+std::string PathToUtf8(const std::filesystem::path& path) {
+  auto u8 = path.u8string();
+  return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+std::vector<std::filesystem::path> ListFilesInDirectory(const std::filesystem::path& dir) {
+  std::vector<std::filesystem::path> files;
+  if (!PathIsDirectory(dir)) {
+    return files;
+  }
+  std::error_code ec;
+  std::filesystem::directory_iterator it(dir, ec);
+  if (ec) {
+    return files;
+  }
+  for (std::filesystem::directory_iterator end; it != end; it.increment(ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code entry_ec;
+    if (it->is_regular_file(entry_ec) && !entry_ec) {
+      files.push_back(it->path());
+    }
+  }
+  return files;
+}
+
+bool RemoveFile(const std::filesystem::path& path) {
+  std::error_code ec;
+  return std::filesystem::remove(path, ec) && !ec;
+}
+
 bool IsSafeFileName(std::string_view name) {
   if (name.empty() || name == "." || name == "..") {
     return false;
@@ -132,7 +188,7 @@ std::optional<std::filesystem::path> ResolveFileUnderDirectory(
 }
 
 std::optional<std::string> ReadFileContentAsString(const std::filesystem::path& path) {
-  if (!std::filesystem::exists(path)) {
+  if (!PathExists(path)) {
     return {};
   }
   std::ifstream file(path, std::ios::binary);
@@ -226,7 +282,7 @@ bool ReadJsonMessageFromFile(const std::filesystem::path& path,
 
 bool ReadBinaryMessageFromFile(const std::filesystem::path& path,
                                google::protobuf::Message* message) {
-  if (!std::filesystem::exists(path)) {
+  if (!PathExists(path)) {
     return false;
   }
   std::ifstream file(path, std::ios::in | std::ios::binary);
@@ -242,15 +298,27 @@ bool ReadBinaryMessageFromFile(const std::filesystem::path& path,
 
 std::optional<std::filesystem::file_time_type> GetMostRecentUpdateTime(
     const std::filesystem::path& base_dir) {
-  if (!std::filesystem::exists(base_dir)) {
+  if (!PathIsDirectory(base_dir)) {
     return {};
   }
   std::optional<std::filesystem::file_time_type> most_recent_update_time;
-  for (const auto& entry : std::filesystem::recursive_directory_iterator(base_dir)) {
-    if (std::filesystem::is_regular_file(entry)) {
-      auto update_time = std::filesystem::last_write_time(entry.path());
-      if (!most_recent_update_time.has_value() || update_time > *most_recent_update_time) {
-        most_recent_update_time = update_time;
+  std::error_code ec;
+  std::filesystem::recursive_directory_iterator it(
+      base_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+  if (ec) {
+    return {};
+  }
+  for (std::filesystem::recursive_directory_iterator end; it != end; it.increment(ec)) {
+    if (ec) {
+      break;
+    }
+    const auto& entry = *it;
+    std::error_code entry_ec;
+    if (entry.is_regular_file(entry_ec) && !entry_ec) {
+      auto update_time = GetLastWriteTime(entry.path());
+      if (update_time &&
+          (!most_recent_update_time.has_value() || *update_time > *most_recent_update_time)) {
+        most_recent_update_time = *update_time;
       }
     }
   }
@@ -323,7 +391,7 @@ std::optional<std::filesystem::path> ValidateExplorerFilePath(const std::filesys
   if (!abs_path.has_filename()) {
     return std::nullopt;
   }
-  if (!std::filesystem::exists(abs_path, ec) || ec) {
+  if (!PathExists(abs_path)) {
     return std::nullopt;
   }
   return abs_path;
@@ -348,7 +416,7 @@ std::optional<std::filesystem::path> ValidateExplorerFolderPath(const std::files
     return std::nullopt;
   }
 #endif
-  if (!std::filesystem::is_directory(abs_path, ec) || ec) {
+  if (!PathIsDirectory(abs_path)) {
     return std::nullopt;
   }
   return abs_path;
@@ -428,12 +496,12 @@ void MoveFileToTrash(const std::filesystem::path& fs_path) {
 }
 
 bool CreateDirectories(const std::filesystem::path& path) {
-  std::error_code ec;
-  if (std::filesystem::exists(path, ec)) {
+  if (PathExists(path)) {
     // Already exists. No need to create.
     return true;
   }
-  return std::filesystem::create_directories(path, ec);
+  std::error_code ec;
+  return std::filesystem::create_directories(path, ec) && !ec;
 }
 
 }  // namespace aim

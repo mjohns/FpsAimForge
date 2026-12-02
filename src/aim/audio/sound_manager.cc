@@ -40,12 +40,8 @@ std::unique_ptr<Sound> LoadSound(MIX_Mixer* mixer,
 std::vector<std::string> SoundManager::ListSounds() {
   std::unordered_set<std::string> sound_names;
   for (const std::filesystem::path& dir : sound_dirs_) {
-    if (!std::filesystem::exists(dir) || !std::filesystem::is_directory(dir)) {
-      continue;
-    }
-
-    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
-      std::string filename = entry.path().filename().string();
+    for (const auto& path : ListFilesInDirectory(dir)) {
+      std::string filename = PathToUtf8(path.filename());
       if (filename.ends_with(".ogg")) {
         sound_names.insert(filename);
       }

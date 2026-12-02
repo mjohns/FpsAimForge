@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "aim/common/collections.h"
+#include "aim/common/files.h"
 #include "aim/common/times.h"
 
 namespace aim {
@@ -115,33 +116,12 @@ std::optional<std::string> ParseDateFromBackupName(const std::string& backup_nam
 std::vector<ExistingBackup> GetExistingBackups(const std::filesystem::path& backup_dir,
                                                const std::string& name_prefix) {
   std::vector<ExistingBackup> backups;
-  std::error_code ec;
-  if (!std::filesystem::exists(backup_dir, ec) || ec) {
-    return backups;
-  }
-  if (!std::filesystem::is_directory(backup_dir, ec) || ec) {
-    return backups;
-  }
-
-  std::filesystem::directory_iterator it(backup_dir, ec);
-  if (ec) {
-    return backups;
-  }
-  for (std::filesystem::directory_iterator end; it != end; it.increment(ec)) {
-    if (ec) {
-      break;
-    }
-    const auto& entry = *it;
-    std::error_code entry_ec;
-    if (!entry.is_regular_file(entry_ec) || entry_ec) {
-      continue;
-    }
-    auto u8 = entry.path().filename().u8string();
-    std::string filename(reinterpret_cast<const char*>(u8.data()), u8.size());
+  for (const auto& path : ListFilesInDirectory(backup_dir)) {
+    std::string filename = PathToUtf8(path.filename());
     auto maybe_date = ParseDateFromBackupName(filename, name_prefix);
     if (maybe_date) {
       ExistingBackup backup;
-      backup.path = entry.path();
+      backup.path = path;
       backup.date = *maybe_date;
       backups.push_back(std::move(backup));
     }

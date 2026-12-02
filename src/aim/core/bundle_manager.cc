@@ -33,17 +33,12 @@ void AddBundlesFromDirectory(
     std::unordered_map<std::string, std::filesystem::path>* bundle_path_map,
     std::unordered_map<std::string, std::filesystem::path>* bundle_pack_path_map,
     std::vector<std::string>* error_messages) {
-  std::error_code ec;
-  if (!std::filesystem::exists(base_dir, ec) || ec) {
-    return;
-  }
-
-  for (const auto& entry : std::filesystem::directory_iterator(base_dir, ec)) {
-    std::string filename = entry.path().filename().string();
+  for (const auto& path : ListFilesInDirectory(base_dir)) {
+    std::string filename = PathToUtf8(path.filename());
     if (filename.ends_with(kBundleFileNameSuffix)) {
       std::string bundle_name(absl::StripSuffix(filename, kBundleFileNameSuffix));
       if (IsValidBundleName(bundle_name)) {
-        (*bundle_path_map)[bundle_name] = entry.path();
+        (*bundle_path_map)[bundle_name] = path;
       } else {
         error_messages->push_back(std::format("Invalid bundle name \"{}\"", bundle_name));
       }
@@ -51,7 +46,7 @@ void AddBundlesFromDirectory(
     if (filename.ends_with(kBundlePackFileNameSuffix)) {
       std::string bundle_pack_name(absl::StripSuffix(filename, kBundlePackFileNameSuffix));
       if (IsValidBundlePackName(bundle_pack_name)) {
-        (*bundle_pack_path_map)[bundle_pack_name] = entry.path();
+        (*bundle_pack_path_map)[bundle_pack_name] = path;
       } else {
         error_messages->push_back(std::format("Invalid bundle pack name \"{}\"", bundle_pack_name));
       }
@@ -171,7 +166,7 @@ class BundleManagerImpl : public BundleManager {
     bool print_times = false;
 
     BundleInfoFile bundle_info_file;
-    if (std::filesystem::exists(bundle_info_file_path_)) {
+    if (PathExists(bundle_info_file_path_)) {
       if (!ReadJsonMessageFromFile(bundle_info_file_path_, &bundle_info_file)) {
         Logger::get()->warn("Unable to parse bundles.json");
         error_messages.push_back("Unable to parse bundles.json");
@@ -491,8 +486,7 @@ class BundleManagerImpl : public BundleManager {
       return;
     }
     bundle_pack_info_map_.erase(pack_name);
-    std::error_code ec;
-    std::filesystem::remove(*pack_path, ec);
+    RemoveFile(*pack_path);
     SaveBundlesJsonFile();
     LoadBundlesFromDisk();
   }

@@ -195,8 +195,7 @@ Texture* TextureManager::GetTexture(const std::string& name) {
     if (!path) {
       continue;
     }
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(*path, ec) || ec) {
+    if (!PathIsRegularFile(*path)) {
       continue;
     }
     auto texture = std::make_unique<Texture>(*path, gpu_device_);

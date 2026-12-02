@@ -146,5 +146,16 @@ TEST_F(SoundAudioTest, LoadSoundsResetsMasterGainWhenClearedAndClampsInvalid) {
   EXPECT_FLOAT_EQ(MIX_GetMixerGain(mixer_), 1.0f);
 }
 
+TEST_F(SoundAudioTest, InvalidSoundPathsDoNotThrow) {
+  EXPECT_NO_THROW({
+    EXPECT_EQ(Sound::Load(mixer_, "nonexistent*sound?<>|.ogg"), nullptr);
+  });
+
+  SoundManager manager(mixer_, {"nonexistent*dir?<>|", GetSoundsDir() / "hit.ogg"});
+  EXPECT_NO_THROW({
+    EXPECT_TRUE(manager.ListSounds().empty());
+  });
+}
+
 }  // namespace
 }  // namespace aim
