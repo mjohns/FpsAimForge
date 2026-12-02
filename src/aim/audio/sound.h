@@ -11,6 +11,13 @@ struct MIX_Track;
 
 namespace aim {
 
+inline constexpr float kMaxSoundGain = 2.0f;
+inline constexpr float kMinPitchModifier = 0.01f;
+inline constexpr float kMaxPitchModifier = 100.0f;
+
+float ClampAudioGain(float gain);
+float ClampPitchModifier(float pitch_modifier);
+
 struct PlaySoundOptions {
   std::optional<float> gain;
   std::optional<float> pitch_modifier;
@@ -22,6 +29,10 @@ class Sound {
   ~Sound();
 
   void Play(PlaySoundOptions options = {});
+
+  const std::vector<MIX_Track*>& tracks() const {
+    return track_queue_;
+  }
 
   Sound(const Sound&) = delete;
   Sound(Sound&&) = delete;

@@ -9,8 +9,6 @@
 namespace aim {
 namespace {
 
-constexpr const float kMaxGain = 2.0f;
-
 constexpr const int kHitChannel = 1;
 constexpr const int kShootChannel = 2;
 constexpr const int kMetronomeChannel = 3;
@@ -67,10 +65,9 @@ void SoundManager::LoadSounds(const Settings& settings) {
     return;
   }
   const SoundSettings& s = settings.sounds();
-  if (s.has_master_volume_level()) {
-    float level = glm::clamp<float>(s.master_volume_level(), 0, kMaxGain);
-    MIX_SetMixerGain(mixer_, level);
-  }
+  float master_gain =
+      s.has_master_volume_level() ? ClampAudioGain(s.master_volume_level()) : 1.0f;
+  MIX_SetMixerGain(mixer_, master_gain);
   std::vector<SoundItem> sounds{
       s.click_hit(),
       s.click_miss(),
@@ -118,9 +115,11 @@ bool SoundManager::PlayLoadedSound(const SoundItem& item, float gain) {
     Sound* sound = it->second.get();
     if (sound != nullptr) {
       PlaySoundOptions opts;
-      opts.gain = gain * (item.has_volume_level() ? item.volume_level() : 1.0f);
+      float safe_gain = ClampAudioGain(gain);
+      float item_volume = item.has_volume_level() ? ClampAudioGain(item.volume_level()) : 1.0f;
+      opts.gain = ClampAudioGain(safe_gain * item_volume);
       if (item.has_pitch_modifier()) {
-        opts.pitch_modifier = item.pitch_modifier();
+        opts.pitch_modifier = ClampPitchModifier(item.pitch_modifier());
       }
       sound->Play(opts);
       return true;

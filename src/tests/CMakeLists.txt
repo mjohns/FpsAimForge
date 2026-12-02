@@ -23,6 +23,7 @@ set(TEST_SOURCES
   "log_test.cc"
   "process_lock_test.cc"
   "replay_test.cc"
+  "sound_test.cc"
   "system_test.cc"
 )
 

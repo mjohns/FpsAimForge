@@ -1,5 +1,6 @@
 #include "sound.h"
 
+#include <cmath>
 #include <string>
 
 #include "SDL3_mixer/SDL_mixer.h"
@@ -12,6 +13,20 @@ namespace {
 constexpr const int kTrackQueueSize = 4;
 
 }  // namespace
+
+float ClampAudioGain(float gain) {
+  if (!std::isfinite(gain)) {
+    return 1.0f;
+  }
+  return glm::clamp<float>(gain, 0.0f, kMaxSoundGain);
+}
+
+float ClampPitchModifier(float pitch_modifier) {
+  if (!std::isfinite(pitch_modifier)) {
+    return 1.0f;
+  }
+  return glm::clamp<float>(pitch_modifier, kMinPitchModifier, kMaxPitchModifier);
+}
 
 std::unique_ptr<Sound> Sound::Load(MIX_Mixer* mixer, const std::filesystem::path& sound_path) {
   if (!std::filesystem::exists(sound_path)) {
@@ -68,12 +83,14 @@ void Sound::Play(PlaySoundOptions options) {
   // hit sound being played in fast succession.
   MIX_Track* track = track_queue_[i];
 
-  if (options.gain) {
-    MIX_SetTrackGain(track, *options.gain);
-  }
-  if (options.pitch_modifier) {
-    MIX_SetTrackFrequencyRatio(track, glm::clamp<float>(*options.pitch_modifier, 0.01f, 100.0f));
-  }
+  // Always set both gain and frequency ratio explicitly so pooled tracks never retain stale values
+  // from prior plays.
+  float gain = options.gain ? ClampAudioGain(*options.gain) : 1.0f;
+  float pitch_modifier =
+      options.pitch_modifier ? ClampPitchModifier(*options.pitch_modifier) : 1.0f;
+
+  MIX_SetTrackGain(track, gain);
+  MIX_SetTrackFrequencyRatio(track, pitch_modifier);
   MIX_PlayTrack(track, 0);
 }
 
