@@ -174,7 +174,7 @@ Scenario::Scenario(const CreateScenarioParams& params)
     }
   }
   if (def_.shot_type().has_reload()) {
-    shot_type_string_ += " (Reload)";
+    shot_type_string_ += " Reload";
   }
 }
 
