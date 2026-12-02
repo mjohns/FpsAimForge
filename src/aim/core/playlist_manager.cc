@@ -32,7 +32,11 @@ std::unordered_map<std::string, CopiedScenario> CopyPlaylistScenarios(
     CopyPlaylistOptions options) {
   std::unordered_map<std::string, CopiedScenario> copied_scenario_map;
   std::unordered_map<std::string, std::string> new_name_map;
-  for (const std::string& source_scenario_name : scenarios_to_copy) {
+  for (const std::string& raw_source_scenario_name : scenarios_to_copy) {
+    std::string source_scenario_name = GetNameInfo(raw_source_scenario_name).base_name;
+    if (source_scenario_name.empty() || copied_scenario_map.contains(source_scenario_name)) {
+      continue;
+    }
     auto source_scenario = scenario_manager->GetScenario(source_scenario_name);
     if (!source_scenario) {
       // Skip invalid scenarios.
@@ -67,11 +71,12 @@ std::unordered_map<std::string, CopiedScenario> CopyPlaylistScenarios(
     // the playlist are updated to point to the version in the new playlist.
     for (auto& entry : copied_scenario_map) {
       ScenarioDef& def = entry.second.def;
-      std::string old_referenced_scenario = def.reference_def().scenario_name();
-      if (old_referenced_scenario.size() > 0) {
-        auto new_referenced_scenario = new_name_map.find(old_referenced_scenario);
+      if (def.has_reference_def()) {
+        NameInfo ref_info = GetNameInfo(def.reference_def().scenario_name());
+        auto new_referenced_scenario = new_name_map.find(ref_info.base_name);
         if (new_referenced_scenario != new_name_map.end()) {
-          def.mutable_reference_def()->set_scenario_name(new_referenced_scenario->second);
+          ref_info.base_name = new_referenced_scenario->second;
+          def.mutable_reference_def()->set_scenario_name(ref_info.GetFullName());
           scenario_manager->UpdateScenario(entry.second.new_name, def);
         }
       }
@@ -351,7 +356,11 @@ class PlaylistManagerImpl : public PlaylistManager {
       return false;
     }
 
-    if (playlist_map_.contains(new_name)) {
+    if (old_name == new_name || playlist_map_.contains(new_name)) {
+      return false;
+    }
+    auto it = playlist_map_.find(old_name);
+    if (it == playlist_map_.end()) {
       return false;
     }
     if (current_playlist_name_ == old_name) {
@@ -363,17 +372,14 @@ class PlaylistManagerImpl : public PlaylistManager {
       playlist_run_map_[new_name] = run;
       playlist_run_map_.erase(old_name);
     }
-    auto it = playlist_map_.find(old_name);
-    if (it != playlist_map_.end()) {
-      PlaylistDef moved_def = std::move(*it->second.mutable_def());
-      playlist_map_.erase(it);
-      auto& new_playlist = playlist_map_[new_name];
-      new_playlist.name = new_name;
-      *new_playlist.mutable_def() = std::move(moved_def);
-      dirty_bundles_.insert(GetBundleName(old_name));
-      dirty_bundles_.insert(GetBundleName(new_name));
-      UpdatePlaylistListFromMap();
-    }
+    PlaylistDef moved_def = std::move(*it->second.mutable_def());
+    playlist_map_.erase(it);
+    auto& new_playlist = playlist_map_[new_name];
+    new_playlist.name = new_name;
+    *new_playlist.mutable_def() = std::move(moved_def);
+    dirty_bundles_.insert(GetBundleName(old_name));
+    dirty_bundles_.insert(GetBundleName(new_name));
+    UpdatePlaylistListFromMap();
 
     for (auto& listener : rename_listeners_) {
       listener(old_name, new_name);
@@ -481,10 +487,10 @@ class PlaylistManagerImpl : public PlaylistManager {
     if (options.deep_copy) {
       std::unordered_set<std::string> scenarios_to_copy;
       if (is_levels) {
-        scenarios_to_copy.insert(dest.levels().base_scenario());
+        scenarios_to_copy.insert(GetNameInfo(dest.levels().base_scenario()).base_name);
       } else {
         for (const auto& source_item : source_playlist->items(scenario_manager_)) {
-          scenarios_to_copy.insert(source_item.scenario());
+          scenarios_to_copy.insert(GetNameInfo(source_item.scenario()).base_name);
         }
       }
       std::unordered_map<std::string, CopiedScenario> copied_scenario_map = CopyPlaylistScenarios(
@@ -492,17 +498,21 @@ class PlaylistManagerImpl : public PlaylistManager {
 
       dest.clear_items();
       if (is_levels) {
-        auto it = copied_scenario_map.find(dest.levels().base_scenario());
+        NameInfo base_info = GetNameInfo(dest.levels().base_scenario());
+        auto it = copied_scenario_map.find(base_info.base_name);
         if (it != copied_scenario_map.end()) {
-          dest.mutable_levels()->set_base_scenario(it->second.new_name);
+          base_info.base_name = it->second.new_name;
+          dest.mutable_levels()->set_base_scenario(base_info.GetFullName());
         }
       } else {
         for (const auto& source_item : source_playlist->items(scenario_manager_)) {
-          auto it = copied_scenario_map.find(source_item.scenario());
+          NameInfo item_name_info = GetNameInfo(source_item.scenario());
+          auto it = copied_scenario_map.find(item_name_info.base_name);
           if (it != copied_scenario_map.end()) {
             const CopiedScenario& copied_scenario = it->second;
             PlaylistItem item = source_item;
-            item.set_scenario(copied_scenario.new_name);
+            item_name_info.base_name = copied_scenario.new_name;
+            item.set_scenario(item_name_info.GetFullName());
             *dest.add_items() = item;
           }
         }

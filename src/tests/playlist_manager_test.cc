@@ -638,3 +638,62 @@ TEST_F(PlaylistManagerTest, RenameScenarioInAllPlaylists_BaseName) {
                           EqualsProto(item3),
                           EqualsProto(item4)));
 }
+
+TEST_F(PlaylistManagerTest, CopyPlaylist_DeepCopy_WithDynamicSuffixScenarios) {
+  scenario_manager_->UpdateScenario("B S1", MakeScenario(10));
+  scenario_manager_->UpdateScenario("B S2", MakeScenario(20));
+
+  PlaylistDef def;
+  *def.add_items() = MakeItem("B S1 35cm", 1);
+  *def.add_items() = MakeItem("B S1 L3", 2);
+  *def.add_items() = MakeItem("B S2 80fov", 1);
+  playlist_manager_->UpdatePlaylist("B P1", def);
+
+  CopyPlaylistOptions opts;
+  opts.deep_copy = true;
+  EXPECT_THAT(playlist_manager_->CopyPlaylist("B P1", "B2 P2", opts), Optional(StrEq("B2 P2")));
+
+  auto playlist2 = playlist_manager_->GetPlaylist("B2 P2");
+  ASSERT_TRUE(playlist2.has_value());
+  EXPECT_THAT(playlist2->items(scenario_manager_.get()),
+              ElementsAre(EqualsProto(MakeItem("B2 S1 35cm", 1)),
+                          EqualsProto(MakeItem("B2 S1 L3", 2)),
+                          EqualsProto(MakeItem("B2 S2 80fov", 1))));
+
+  // Base scenarios should be saved without dynamic suffixes and all copied items must resolve.
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S1").has_value());
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S2").has_value());
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S1 35cm").has_value());
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S1 L3").has_value());
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S2 80fov").has_value());
+}
+
+TEST_F(PlaylistManagerTest, CopyPlaylist_DeepCopy_LevelsPlaylistWithDynamicSuffix) {
+  scenario_manager_->UpdateScenario("B S1", MakeScenario(10));
+
+  PlaylistDef def;
+  def.mutable_levels()->set_base_scenario("B S1 25cm");
+  def.mutable_levels()->set_max_level(3);
+  playlist_manager_->UpdatePlaylist("B LevelsP1", def);
+
+  CopyPlaylistOptions opts;
+  opts.deep_copy = true;
+  EXPECT_THAT(playlist_manager_->CopyPlaylist("B LevelsP1", "B2 LevelsP2", opts),
+              Optional(StrEq("B2 LevelsP2")));
+
+  auto playlist2 = playlist_manager_->GetPlaylist("B2 LevelsP2");
+  ASSERT_TRUE(playlist2.has_value());
+  EXPECT_EQ(playlist2->def().levels().base_scenario(), "B2 S1 25cm");
+  EXPECT_TRUE(scenario_manager_->GetScenario("B2 S1").has_value());
+}
+
+TEST_F(PlaylistManagerTest, RenamePlaylist_MissingOldNameReturnsFalseAndDoesNotNotifyListeners) {
+  int listener_calls = 0;
+  playlist_manager_->RegisterRenameListener(
+      [&](const std::string&, const std::string&) { ++listener_calls; });
+  playlist_manager_->ClearDirtyBundles();
+
+  EXPECT_FALSE(playlist_manager_->RenamePlaylist("B Missing", "B New"));
+  EXPECT_EQ(listener_calls, 0);
+  EXPECT_THAT(playlist_manager_->GetDirtyBundles(), IsEmpty());
+}
