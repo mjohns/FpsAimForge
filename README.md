@@ -5,7 +5,7 @@ FpsAimForge is an open source aim trainer focused on simplicity and self improve
 * Play on [Steam](https://store.steampowered.com/app/5165380/FpsAimForge/)
 * [All releases](https://github.com/mjohns/FpsAimForge/releases)
 * [Reddit](https://www.reddit.com/r/FpsAimForge/)
-* [Discord](https://discord.gg/R8Bsf8y8T)
+* [Discord](https://discord.gg/jQ2XCRK8YB)
 * [YouTube](https://www.youtube.com/@FpsAimForge)
 
 Major goals:
