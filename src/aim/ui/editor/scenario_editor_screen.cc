@@ -61,7 +61,7 @@ class ImportScenarioDialog {
             "ImportDialogs", 2, flags, ImVec2(screen.width * 0.9, screen.height * 0.9))) {
       return {};
     }
-    auto table_cleanup = absl::MakeCleanup([this]() { ImGui::EndTable(); });
+    auto table_cleanup = absl::MakeCleanup([]() { ImGui::EndTable(); });
 
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, screen.width * 0.45);
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);

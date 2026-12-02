@@ -101,16 +101,8 @@ bool DownloadFile(const std::string& url,
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
 
   const bool is_https = absl::StartsWithIgnoreCase(url, "https://");
-#ifdef CURLOPT_PROTOCOLS_STR
   curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, is_https ? "https" : "http,https");
   curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, is_https ? "https" : "http,https");
-#else
-  curl_easy_setopt(
-      curl, CURLOPT_PROTOCOLS, is_https ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS));
-  curl_easy_setopt(curl,
-                   CURLOPT_REDIR_PROTOCOLS,
-                   is_https ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS));
-#endif
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 
