@@ -20,15 +20,35 @@
 using namespace aim;
 using ::protobuf_matchers::EqualsProto;
 using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Optional;
+using ::testing::Property;
 using ::testing::StrEq;
 using ::testing::UnorderedElementsAre;
 
 namespace {
+
+std::string MakeZip(const std::vector<std::pair<std::string, std::string>>& entries) {
+  mz_zip_archive zip;
+  memset(&zip, 0, sizeof(zip));
+  EXPECT_TRUE(mz_zip_writer_init_heap(&zip, 0, 0));
+  for (const auto& [name, data] : entries) {
+    EXPECT_TRUE(
+        mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_BEST_COMPRESSION));
+  }
+  void* buf = nullptr;
+  size_t size = 0;
+  EXPECT_TRUE(mz_zip_writer_finalize_heap_archive(&zip, &buf, &size));
+  std::string zip_bytes(static_cast<const char*>(buf), size);
+  mz_free(buf);
+  mz_zip_writer_end(&zip);
+  return zip_bytes;
+}
 
 auto EqualsScenario(const ScenarioItem& expected) {
   return AllOf(Field(&ScenarioItem::name, StrEq(expected.name)),
@@ -114,6 +134,18 @@ class BundleFunctionalTest : public ::testing::Test {
     return result;
   }
 
+  std::vector<GuideItem> GetGuides() {
+    std::vector<GuideItem> result;
+    for (const std::string& id : *guide_manager_->guide_names()) {
+      auto guide = guide_manager_->GetGuide(id);
+      EXPECT_TRUE(guide.has_value()) << "Could not load guide " << id;
+      if (guide) {
+        result.push_back(*guide);
+      }
+    }
+    return result;
+  }
+
   std::filesystem::path UserBundlePackPath(const std::string& pack_name) {
     return user_bundle_path_ / (pack_name + ".pack.bin");
   }
@@ -154,8 +186,11 @@ class BundleFunctionalTest : public ::testing::Test {
     bundle_manager_ = CreateBundleManager(
         fs_.get(), playlist_manager_.get(), scenario_manager_.get(), guide_manager_.get());
 
+    playlist_manager_->RegisterDependencies(nullptr, scenario_manager_.get());
     scenario_manager_->RegisterRenameListener(
         std::bind_front(&PlaylistManager::RenameScenarioInAllPlaylists, playlist_manager_.get()));
+    playlist_manager_->RegisterRenameListener(
+        std::bind_front(&GuideManager::RenamePlaylistInAllGuides, guide_manager_.get()));
 
     CreateDirectories(user_bundle_path_);
     CreateDirectories(base_bundle_path_);
@@ -390,15 +425,32 @@ TEST_F(BundleFunctionalTest, RenameScenarioInPlaylist) {
   bundle_manager_->SaveDirtyBundles();
   EXPECT_THAT(bundle_manager_->GetDirtyBundles(), IsEmpty());
 
-  scenario_manager_->RenameScenario("B1 Scenario1", "B3 Scenario3");
+  EXPECT_TRUE(scenario_manager_->RenameScenario("B1 Scenario1", "B3 Scenario3"));
   EXPECT_THAT(bundle_manager_->GetDirtyBundles(), UnorderedElementsAre("B1", "B2", "B3"));
 
-  playlist_manager_->UpdatePlaylist(
-      "B1 Playlist",
-      PlaylistWithItems({"B3 Scenario3", "B1 Scenario2", "B2 Scenario1", "B2 Scenario2"}));
+  playlist = playlist_manager_->GetPlaylist("B1 Playlist");
+  ASSERT_TRUE(playlist.has_value());
+  EXPECT_THAT(
+      playlist->def(),
+      EqualsProto(PlaylistWithItems(
+          {"B3 Scenario3", "B1 Scenario2", "B2 Scenario1", "B2 Scenario2", "B2 Scenario 1"})));
 
-  playlist_manager_->UpdatePlaylist(
-      "B2 Playlist", PlaylistWithItems({"B3 Scenario3", "B1 Scenario2", "B2 Scenario2"}));
+  playlist = playlist_manager_->GetPlaylist("B2 Playlist");
+  ASSERT_TRUE(playlist.has_value());
+  EXPECT_THAT(playlist->def(),
+              EqualsProto(PlaylistWithItems({"B3 Scenario3", "B1 Scenario2", "B2 Scenario2"})));
+
+  EXPECT_TRUE(bundle_manager_->SaveDirtyBundles());
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  playlist = playlist_manager_->GetPlaylist("B1 Playlist");
+  ASSERT_TRUE(playlist.has_value());
+  EXPECT_THAT(
+      playlist->def(),
+      EqualsProto(PlaylistWithItems(
+          {"B3 Scenario3", "B1 Scenario2", "B2 Scenario1", "B2 Scenario2", "B2 Scenario 1"})));
+  EXPECT_TRUE(scenario_manager_->GetScenario("B3 Scenario3").has_value());
+  EXPECT_FALSE(scenario_manager_->GetScenario("B1 Scenario1").has_value());
 }
 
 TEST_F(BundleFunctionalTest, LoadInitialBundles) {
@@ -605,9 +657,14 @@ TEST_F(BundleFunctionalTest, TestZipToBundlePack) {
   ASSERT_TRUE(maybe_pack != nullptr);
 
   const BundlePack& pack = *maybe_pack;
-  EXPECT_THAT(pack.items_size(), Eq(5));
-
-  EXPECT_THAT(pack.items_size(), Eq(5));
+  ASSERT_THAT(pack.items_size(), Eq(5));
+  for (const auto& item : pack.items()) {
+    EXPECT_TRUE(IsValidBundleName(item.name()));
+    EXPECT_NE(item.name(), kUserBundleName);
+    bool has_content = item.file().scenarios_size() > 0 || item.file().playlists_size() > 0 ||
+                       item.file().guides_size() > 0;
+    EXPECT_TRUE(has_content) << "Bundle " << item.name() << " was unexpectedly empty";
+  }
 }
 
 TEST_F(BundleFunctionalTest, GetGithubRepoNameFromUrl) {
@@ -670,23 +727,6 @@ TEST_F(BundleFunctionalTest, RejectsPathTraversalInBundlesAndPacks) {
 }
 
 TEST_F(BundleFunctionalTest, ConvertZipToBundlePackRejectsZipBombsAndExcessEntries) {
-  auto make_zip = [](const std::vector<std::pair<std::string, std::string>>& entries) {
-    mz_zip_archive zip;
-    memset(&zip, 0, sizeof(zip));
-    EXPECT_TRUE(mz_zip_writer_init_heap(&zip, 0, 0));
-    for (const auto& [name, data] : entries) {
-      EXPECT_TRUE(
-          mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_BEST_COMPRESSION));
-    }
-    void* buf = nullptr;
-    size_t size = 0;
-    EXPECT_TRUE(mz_zip_writer_finalize_heap_archive(&zip, &buf, &size));
-    std::string zip_bytes(static_cast<const char*>(buf), size);
-    mz_free(buf);
-    mz_zip_writer_end(&zip);
-    return zip_bytes;
-  };
-
   // 1. Archive with more entries than kMaxBundlePackZipEntries must be rejected.
   {
     std::vector<std::pair<std::string, std::string>> entries;
@@ -694,14 +734,14 @@ TEST_F(BundleFunctionalTest, ConvertZipToBundlePackRejectsZipBombsAndExcessEntri
     for (uint32_t i = 0; i <= kMaxBundlePackZipEntries; ++i) {
       entries.emplace_back(std::format("file_{}.txt", i), "x");
     }
-    std::string too_many_entries_zip = make_zip(entries);
+    std::string too_many_entries_zip = MakeZip(entries);
     EXPECT_EQ(ConvertZipToBundlePack(too_many_entries_zip), nullptr);
   }
 
   // 2. Single entry exceeding kMaxBundlePackZipEntryBytes (zip bomb) must be rejected.
   {
     std::string huge_zeros(kMaxBundlePackZipEntryBytes + 1024, ' ');
-    std::string zip_bomb = make_zip({{"BOMB.bundle.json", huge_zeros}});
+    std::string zip_bomb = MakeZip({{"BOMB.bundle.json", huge_zeros}});
     // Verify high compression ratio (compressed zip is tiny compared to decompressed size).
     ASSERT_LT(zip_bomb.size(), 1024u * 1024u);
     EXPECT_EQ(ConvertZipToBundlePack(zip_bomb), nullptr);
@@ -710,7 +750,7 @@ TEST_F(BundleFunctionalTest, ConvertZipToBundlePackRejectsZipBombsAndExcessEntri
   // 3. Invalid bundle names (and USER) in a valid zip must be skipped while valid ones load.
   {
     std::string valid_json = MessageToJson(MakeBundleFile("p1"));
-    std::string mixed_zip = make_zip({
+    std::string mixed_zip = MakeZip({
         {"repo/USER.bundle.json", valid_json},
         {"repo/bad-name.bundle.json", valid_json},
         {"repo\\GOOD.bundle.json", valid_json},
@@ -744,4 +784,371 @@ TEST_F(BundleFunctionalTest, GetLoadedBundleDetailsDoesNotMutateMapOrInvalidateR
 
   EXPECT_EQ(&bundle_manager_->GetLoadedBundleDetails("AF"), &af_details);
   EXPECT_TRUE(af_details.loaded_from_file);
+}
+
+TEST_F(BundleFunctionalTest, ValidAndInvalidBundleAndPackNames) {
+  EXPECT_TRUE(IsValidBundleName("AF"));
+  EXPECT_TRUE(IsValidBundleName("My_Bundle_123"));
+  EXPECT_FALSE(IsValidBundleName(""));
+  EXPECT_FALSE(IsValidBundleName("Has Space"));
+  EXPECT_FALSE(IsValidBundleName("has-dash"));
+  EXPECT_FALSE(IsValidBundleName("has.dot"));
+  EXPECT_FALSE(IsValidBundleName("../escape"));
+  EXPECT_FALSE(IsValidBundleName("CON"));
+
+  EXPECT_TRUE(IsValidBundlePackName("Default"));
+  EXPECT_TRUE(IsValidBundlePackName("My Pack v1.2-beta"));
+  EXPECT_FALSE(IsValidBundlePackName(""));
+  EXPECT_FALSE(IsValidBundlePackName(".."));
+  EXPECT_FALSE(IsValidBundlePackName("sub/pack"));
+  EXPECT_FALSE(IsValidBundlePackName("../escape"));
+  EXPECT_FALSE(IsValidBundlePackName("NUL"));
+}
+
+TEST_F(BundleFunctionalTest, CreateAndReloadGuideAndRenamePlaylistInGuide) {
+  playlist_manager_->UpdatePlaylist("B1 P1", PlaylistWithItems({"B1 S1"}));
+
+  GuideDef guide_def;
+  auto* section = guide_def.add_sections();
+  section->set_text("Intro");
+  section->add_playlists("B1 P1");
+  section->add_playlists("B1 P1 25cm");
+  section->add_guides("B1 SubGuide");
+
+  guide_manager_->UpdateGuide("B1 MainGuide", guide_def);
+  EXPECT_THAT(bundle_manager_->GetDirtyBundles(), UnorderedElementsAre("B1"));
+  EXPECT_TRUE(bundle_manager_->SaveDirtyBundles());
+  EXPECT_THAT(bundle_manager_->GetDirtyBundles(), IsEmpty());
+
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  auto loaded_guides = GetGuides();
+  ASSERT_EQ(loaded_guides.size(), 1);
+  EXPECT_EQ(loaded_guides[0].name, "B1 MainGuide");
+  EXPECT_THAT(loaded_guides[0].def, EqualsProto(guide_def));
+
+  // Renaming the playlist should update the guide via the rename listener and dirty both bundles.
+  EXPECT_TRUE(playlist_manager_->RenamePlaylist("B1 P1", "B2 P2"));
+  EXPECT_THAT(bundle_manager_->GetDirtyBundles(), UnorderedElementsAre("B1", "B2"));
+  EXPECT_TRUE(bundle_manager_->SaveDirtyBundles());
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  auto updated_guide = guide_manager_->GetGuide("B1 MainGuide");
+  ASSERT_TRUE(updated_guide.has_value());
+  GuideDef expected_guide;
+  auto* expected_section = expected_guide.add_sections();
+  expected_section->set_text("Intro");
+  expected_section->add_playlists("B2 P2");
+  expected_section->add_playlists("B2 P2 25cm");
+  expected_section->add_guides("B1 SubGuide");
+  EXPECT_THAT(updated_guide->def, EqualsProto(expected_guide));
+}
+
+TEST_F(BundleFunctionalTest, CopyBundleRewritesInternalReferencesAndPreservesExternal) {
+  // Populate source bundle SRC and external bundle EXT.
+  scenario_manager_->UpdateScenario("EXT Base", DefaultScenarioDef());
+  scenario_manager_->UpdateScenario("SRC Base", DefaultScenarioDef());
+
+  ScenarioDef ref_internal;
+  ref_internal.mutable_reference_def()->set_scenario_name("SRC Base L2");
+  scenario_manager_->UpdateScenario("SRC RefInternal", ref_internal);
+
+  ScenarioDef ref_external;
+  ref_external.mutable_reference_def()->set_scenario_name("EXT Base 30cm");
+  scenario_manager_->UpdateScenario("SRC RefExternal", ref_external);
+
+  playlist_manager_->UpdatePlaylist(
+      "SRC ItemsPlaylist", PlaylistWithItems({"SRC Base", "SRC RefInternal 25cm", "EXT Base"}));
+
+  PlaylistDef levels_playlist;
+  levels_playlist.mutable_levels()->set_base_scenario("SRC Base 40s");
+  levels_playlist.mutable_levels()->set_max_level(3);
+  playlist_manager_->UpdatePlaylist("SRC LevelsPlaylist", levels_playlist);
+
+  PlaylistDef external_levels;
+  external_levels.mutable_levels()->set_base_scenario("EXT Base");
+  external_levels.mutable_levels()->set_max_level(2);
+  playlist_manager_->UpdatePlaylist("SRC ExtLevelsPlaylist", external_levels);
+
+  GuideDef guide;
+  auto* sec = guide.add_sections();
+  sec->add_playlists("SRC ItemsPlaylist");
+  sec->add_playlists("SRC LevelsPlaylist 25cm");
+  sec->add_playlists("EXT OtherPlaylist");
+  sec->add_guides("SRC SubGuide");
+  sec->add_guides("EXT OtherGuide");
+  guide_manager_->UpdateGuide("SRC Guide", guide);
+
+  EXPECT_TRUE(bundle_manager_->SaveDirtyBundles());
+  ASSERT_TRUE(bundle_manager_->CopyBundle("SRC", "DST"));
+
+  // Copied bundle should be loaded immediately from disk.
+  EXPECT_TRUE(scenario_manager_->GetScenario("DST Base").has_value());
+
+  auto dst_ref_internal = scenario_manager_->GetScenario("DST RefInternal");
+  ASSERT_TRUE(dst_ref_internal.has_value());
+  EXPECT_EQ(dst_ref_internal->unevaluated_def.reference_def().scenario_name(), "DST Base L2");
+
+  auto dst_ref_external = scenario_manager_->GetScenario("DST RefExternal");
+  ASSERT_TRUE(dst_ref_external.has_value());
+  EXPECT_EQ(dst_ref_external->unevaluated_def.reference_def().scenario_name(), "EXT Base 30cm");
+
+  auto dst_items_playlist = playlist_manager_->GetPlaylist("DST ItemsPlaylist");
+  ASSERT_TRUE(dst_items_playlist.has_value());
+  EXPECT_THAT(dst_items_playlist->def(),
+              EqualsProto(PlaylistWithItems({"DST Base", "DST RefInternal 25cm", "EXT Base"})));
+
+  auto dst_levels_playlist = playlist_manager_->GetPlaylist("DST LevelsPlaylist");
+  ASSERT_TRUE(dst_levels_playlist.has_value());
+  EXPECT_EQ(dst_levels_playlist->def().levels().base_scenario(), "DST Base 40s");
+
+  auto dst_ext_levels = playlist_manager_->GetPlaylist("DST ExtLevelsPlaylist");
+  ASSERT_TRUE(dst_ext_levels.has_value());
+  EXPECT_EQ(dst_ext_levels->def().levels().base_scenario(), "EXT Base");
+
+  auto dst_guide = guide_manager_->GetGuide("DST Guide");
+  ASSERT_TRUE(dst_guide.has_value());
+  ASSERT_EQ(dst_guide->def.sections_size(), 1);
+  EXPECT_THAT(dst_guide->def.sections(0).playlists(),
+              ElementsAre("DST ItemsPlaylist", "DST LevelsPlaylist 25cm", "EXT OtherPlaylist"));
+  EXPECT_THAT(dst_guide->def.sections(0).guides(), ElementsAre("DST SubGuide", "EXT OtherGuide"));
+}
+
+TEST_F(BundleFunctionalTest, SaveBundleAndSaveDirtyBundlesRespectReadonly) {
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("RO"), MakeBundleFile("orig_ro")));
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("USER"), MakeBundleFile("orig_user")));
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  EXPECT_TRUE(bundle_manager_->IsBundleReadonly("RO"));
+  EXPECT_FALSE(bundle_manager_->IsBundleReadonly("USER"));
+  EXPECT_FALSE(bundle_manager_->IsBundleReadonly("UNKNOWN"));
+
+  // Attempting to save a readonly bundle directly must fail and preserve disk content.
+  playlist_manager_->UpdatePlaylist("RO modified", PlaylistWithItems({"RO S1"}));
+  EXPECT_FALSE(bundle_manager_->SaveBundle("RO"));
+
+  // SaveDirtyBundles returns false if any dirty bundle is readonly, while still saving writable
+  // dirty bundles and clearing the dirty set.
+  playlist_manager_->UpdatePlaylist("USER new_playlist", PlaylistWithItems({"USER S1"}));
+  EXPECT_THAT(bundle_manager_->GetDirtyBundles(), UnorderedElementsAre("RO", "USER"));
+  EXPECT_FALSE(bundle_manager_->SaveDirtyBundles());
+  EXPECT_THAT(bundle_manager_->GetDirtyBundles(), IsEmpty());
+
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("RO orig_ro").has_value());
+  EXPECT_FALSE(playlist_manager_->GetPlaylist("RO modified").has_value());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("USER new_playlist").has_value());
+}
+
+TEST_F(BundleFunctionalTest, ArchivedBundlesAndDefaultWritableFallback) {
+  // With no bundles loaded, GetBundleNames / GetWritableBundleNames fall back to USER.
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_THAT(bundle_manager_->GetBundleNames(), ElementsAre("USER"));
+  EXPECT_THAT(bundle_manager_->GetWritableBundleNames(), ElementsAre("USER"));
+  EXPECT_EQ(bundle_manager_->GetDefaultWritableBundleName(), "USER");
+
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("B1"), MakeBundleFile("p1")));
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("B2"), MakeBundleFile("p2")));
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  // Make B2 writable and archive B1.
+  BundleInfo b1_info;
+  b1_info.set_bundle_name("B1");
+  b1_info.set_readonly(true);
+  b1_info.set_archived(true);
+  bundle_manager_->UpdateBundleInfo(b1_info);
+
+  BundleInfo b2_info;
+  b2_info.set_bundle_name("B2");
+  b2_info.set_readonly(false);
+  bundle_manager_->UpdateBundleInfo(b2_info);
+
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_THAT(bundle_manager_->GetBundleNames(), ElementsAre("B2"));
+  EXPECT_THAT(bundle_manager_->GetWritableBundleNames(), ElementsAre("B2"));
+  EXPECT_EQ(bundle_manager_->GetDefaultWritableBundleName(), "B2");
+  EXPECT_FALSE(playlist_manager_->GetPlaylist("B1 p1").has_value());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("B2 p2").has_value());
+
+  // Archiving B2 as well leaves no active bundles -> fallback to USER.
+  b2_info.set_archived(true);
+  bundle_manager_->UpdateBundleInfo(b2_info);
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_THAT(bundle_manager_->GetBundleNames(), ElementsAre("USER"));
+  EXPECT_THAT(bundle_manager_->GetWritableBundleNames(), ElementsAre("USER"));
+  EXPECT_EQ(bundle_manager_->GetDefaultWritableBundleName(), "USER");
+  EXPECT_THAT(*playlist_manager_->playlist_names(), IsEmpty());
+  EXPECT_EQ(bundle_manager_->GetBundleInfos().size(), 2u);
+}
+
+TEST_F(BundleFunctionalTest, MultipleBundlePacksPinningArchivingAndLoadedDetails) {
+  BundlePack pack_a;
+  *pack_a.add_items() = MakePackItem("SHARED", "from_pack_a");
+  *pack_a.add_items() = MakePackItem("ONLY_A", "only_a_playlist");
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("PackA"), pack_a));
+
+  BundlePack pack_b;
+  *pack_b.add_items() = MakePackItem("SHARED", "from_pack_b");
+  *pack_b.add_items() = MakePackItem("ONLY_B", "only_b_playlist");
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("PackB"), pack_b));
+
+  BundlePack default_pack;
+  *default_pack.add_items() = MakePackItem("DEF", "default_playlist");
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("Default"), default_pack));
+
+  // Pin SHARED to PackA via BundleInfo.
+  BundleInfo shared_info;
+  shared_info.set_bundle_name("SHARED");
+  shared_info.set_readonly(true);
+  shared_info.set_bundle_pack_name("PackA");
+  bundle_manager_->UpdateBundleInfo(shared_info);
+
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  // Default pack metadata should be auto-initialized and list its bundle names.
+  auto default_pack_info = bundle_manager_->GetBundlePackInfo("Default");
+  ASSERT_TRUE(default_pack_info.has_value());
+  EXPECT_TRUE(default_pack_info->automatically_check_for_updates());
+  EXPECT_FALSE(default_pack_info->source_url().empty());
+  EXPECT_THAT(default_pack_info->bundle_names(), ElementsAre("DEF"));
+
+  // SHARED must load from PackA and report both PackA and PackB in LoadedBundleDetails.
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("SHARED from_pack_a").has_value());
+  EXPECT_FALSE(playlist_manager_->GetPlaylist("SHARED from_pack_b").has_value());
+  const LoadedBundleDetails& shared_details = bundle_manager_->GetLoadedBundleDetails("SHARED");
+  EXPECT_FALSE(shared_details.loaded_from_file);
+  EXPECT_EQ(shared_details.loaded_from_bundle_pack, "PackA");
+  EXPECT_THAT(shared_details.bundle_packs, UnorderedElementsAre("PackA", "PackB"));
+
+  // Re-pin SHARED to PackB.
+  shared_info.set_bundle_pack_name("PackB");
+  bundle_manager_->UpdateBundleInfo(shared_info);
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("SHARED from_pack_b").has_value());
+  EXPECT_EQ(bundle_manager_->GetLoadedBundleDetails("SHARED").loaded_from_bundle_pack, "PackB");
+
+  // Override SHARED with an individual file on disk.
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("SHARED"), MakeBundleFile("from_file")));
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("SHARED from_file").has_value());
+  EXPECT_TRUE(bundle_manager_->GetLoadedBundleDetails("SHARED").loaded_from_file);
+
+  // Archive PackB: ONLY_B should no longer load.
+  BundlePackInfo pack_b_info;
+  pack_b_info.set_bundle_pack_name("PackB");
+  pack_b_info.set_archived(true);
+  bundle_manager_->UpdateBundlePackInfo(pack_b_info);
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_FALSE(playlist_manager_->GetPlaylist("ONLY_B only_b_playlist").has_value());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("ONLY_A only_a_playlist").has_value());
+}
+
+TEST_F(BundleFunctionalTest, UpdateRenameAndDeleteBundlePack) {
+  BundlePack custom_pack;
+  *custom_pack.add_items() = MakePackItem("CUSTOM", "custom_playlist");
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("CustomPack"), custom_pack));
+
+  BundlePackInfo pack_info;
+  pack_info.set_bundle_pack_name("CustomPack");
+  pack_info.set_source_url("https://github.com/owner/repo");
+  bundle_manager_->UpdateBundlePackInfo(pack_info);
+
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+  EXPECT_THAT(bundle_manager_->GetBundlePackNames(), ElementsAre("CustomPack", "Default"));
+  auto loaded_info = bundle_manager_->GetBundlePackInfo("CustomPack");
+  ASSERT_TRUE(loaded_info.has_value());
+  EXPECT_EQ(loaded_info->source_url(), "https://github.com/owner/repo");
+  EXPECT_THAT(loaded_info->bundle_names(), ElementsAre("CUSTOM"));
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("CUSTOM custom_playlist").has_value());
+
+  // Rename metadata entry using remove_old_pack_name.
+  BundlePackInfo renamed_info = *loaded_info;
+  renamed_info.set_bundle_pack_name("RenamedPack");
+  bundle_manager_->UpdateBundlePackInfo(renamed_info, "CustomPack");
+  EXPECT_FALSE(bundle_manager_->GetBundlePackInfo("CustomPack").has_value());
+  EXPECT_TRUE(bundle_manager_->GetBundlePackInfo("RenamedPack").has_value());
+  EXPECT_THAT(bundle_manager_->GetBundlePackNames(), ElementsAre("Default", "RenamedPack"));
+
+  // Delete pack file and metadata; pack-only bundle should disappear after reload.
+  ASSERT_TRUE(WriteBinaryMessageToFile(UserBundlePackPath("RenamedPack"), custom_pack));
+  bundle_manager_->DeleteBundlePack("CustomPack");
+  bundle_manager_->DeleteBundlePack("RenamedPack");
+  EXPECT_FALSE(std::filesystem::exists(UserBundlePackPath("CustomPack")));
+  EXPECT_FALSE(std::filesystem::exists(UserBundlePackPath("RenamedPack")));
+  EXPECT_FALSE(bundle_manager_->GetBundlePackInfo("RenamedPack").has_value());
+  EXPECT_FALSE(playlist_manager_->GetPlaylist("CUSTOM custom_playlist").has_value());
+}
+
+TEST_F(BundleFunctionalTest, LoadBundlesFromDiskReportsErrorsForCorruptAndInvalidFiles) {
+  // 1. Corrupt bundles.json.
+  ASSERT_TRUE(WriteStringToFile(user_bundle_path_ / "bundles.json", "{not valid json"));
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("GOOD"), MakeBundleFile("good_playlist")));
+  auto errors = bundle_manager_->LoadBundlesFromDisk();
+  EXPECT_THAT(errors, Contains(HasSubstr("bundles.json")));
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("GOOD good_playlist").has_value());
+
+  // 2. bundles.json with invalid bundle name, invalid pack name, and USER marked readonly.
+  BundleInfoFile info_file;
+  auto* invalid_bundle_info = info_file.add_bundles();
+  invalid_bundle_info->set_bundle_name("bad-name");
+  auto* readonly_user_info = info_file.add_bundles();
+  readonly_user_info->set_bundle_name("USER");
+  readonly_user_info->set_readonly(true);
+  auto* invalid_pack_info = info_file.add_bundle_packs();
+  invalid_pack_info->set_bundle_pack_name("../bad_pack");
+  ASSERT_TRUE(WriteJsonMessageToFile(user_bundle_path_ / "bundles.json", info_file));
+
+  // 3. Invalid bundle filename, unparseable bundle json, and unparseable pack binary.
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("bad-file"), MakeBundleFile("ignored")));
+  ASSERT_TRUE(WriteStringToFile(UserBundlePath("CORRUPT"), "{invalid json"));
+  ASSERT_TRUE(WriteStringToFile(UserBundlePackPath("CorruptPack"), "not a valid protobuf!!!"));
+
+  errors = bundle_manager_->LoadBundlesFromDisk();
+  EXPECT_THAT(errors, Contains(HasSubstr("bad-name")));
+  EXPECT_THAT(errors, Contains(HasSubstr("../bad_pack")));
+  EXPECT_THAT(errors, Contains(HasSubstr("bad-file")));
+  EXPECT_THAT(errors, Contains(HasSubstr("CORRUPT")));
+  EXPECT_THAT(errors, Contains(HasSubstr("CorruptPack")));
+
+  // USER readonly must have been cleared on load, and GOOD must still be loaded.
+  EXPECT_FALSE(bundle_manager_->IsBundleReadonly("USER"));
+  auto user_info = bundle_manager_->GetBundleInfo("USER");
+  ASSERT_TRUE(user_info.has_value());
+  EXPECT_FALSE(user_info->readonly());
+  EXPECT_TRUE(playlist_manager_->GetPlaylist("GOOD good_playlist").has_value());
+}
+
+TEST_F(BundleFunctionalTest, ConvertZipToBundlePackEdgeCases) {
+  // 1. Non-zip / empty content returns nullptr.
+  EXPECT_EQ(ConvertZipToBundlePack(""), nullptr);
+  EXPECT_EQ(ConvertZipToBundlePack("not a zip archive"), nullptr);
+
+  // 2. Non-.bundle.json files, directories, duplicates, and malformed JSON entries.
+  std::string good1 = MessageToJson(MakeBundleFile("first_version"));
+  std::string good2 = MessageToJson(MakeBundleFile("second_version"));
+  std::string another = MessageToJson(MakeBundleFile("other_playlist"));
+
+  std::string zip = MakeZip({
+      {"repo/", ""},
+      {"repo/README.md", "hello"},
+      {"repo/BROKEN.bundle.json", "{not valid json"},
+      {"repo/DUP.bundle.json", good1},
+      {"repo/nested/DUP.bundle.json", good2},
+      {"repo/OTHER.bundle.json", another},
+  });
+
+  auto pack = ConvertZipToBundlePack(zip);
+  ASSERT_NE(pack, nullptr);
+  ASSERT_EQ(pack->items_size(), 2);
+
+  std::unordered_map<std::string, BundleFile> by_name;
+  for (const auto& item : pack->items()) {
+    by_name[item.name()] = item.file();
+  }
+  ASSERT_TRUE(by_name.contains("DUP"));
+  ASSERT_TRUE(by_name.contains("OTHER"));
+  EXPECT_FALSE(by_name.contains("BROKEN"));
+  ASSERT_EQ(by_name["DUP"].playlists_size(), 1);
+  EXPECT_EQ(by_name["DUP"].playlists(0).name(), "first_version");
+  ASSERT_EQ(by_name["OTHER"].playlists_size(), 1);
+  EXPECT_EQ(by_name["OTHER"].playlists(0).name(), "other_playlist");
 }
