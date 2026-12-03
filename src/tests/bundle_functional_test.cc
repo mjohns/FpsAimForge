@@ -721,3 +721,27 @@ TEST_F(BundleFunctionalTest, ConvertZipToBundlePackRejectsZipBombsAndExcessEntri
     EXPECT_EQ(pack->items(0).name(), "GOOD");
   }
 }
+
+TEST_F(BundleFunctionalTest, GetLoadedBundleDetailsDoesNotMutateMapOrInvalidateReferences) {
+  ASSERT_TRUE(WriteJsonMessageToFile(UserBundlePath("AF"), MakeBundleFile("af_bundle")));
+  EXPECT_THAT(bundle_manager_->LoadBundlesFromDisk(), IsEmpty());
+
+  const LoadedBundleDetails& af_details = bundle_manager_->GetLoadedBundleDetails("AF");
+  EXPECT_TRUE(af_details.loaded_from_file);
+
+  // Querying many unknown bundle names must return the same empty object and must not mutate the
+  // underlying map or trigger a rehash that invalidates |af_details|.
+  const LoadedBundleDetails& first_missing = bundle_manager_->GetLoadedBundleDetails("MISSING_0");
+  EXPECT_FALSE(first_missing.loaded_from_file);
+  EXPECT_TRUE(first_missing.bundle_packs.empty());
+  EXPECT_TRUE(first_missing.loaded_from_bundle_pack.empty());
+
+  for (int i = 1; i < 200; ++i) {
+    const LoadedBundleDetails& missing =
+        bundle_manager_->GetLoadedBundleDetails(std::format("MISSING_{}", i));
+    EXPECT_EQ(&missing, &first_missing);
+  }
+
+  EXPECT_EQ(&bundle_manager_->GetLoadedBundleDetails("AF"), &af_details);
+  EXPECT_TRUE(af_details.loaded_from_file);
+}

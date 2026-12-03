@@ -492,7 +492,12 @@ class BundleManagerImpl : public BundleManager {
   }
 
   const LoadedBundleDetails& GetLoadedBundleDetails(const std::string& bundle_name) override {
-    return loaded_bundle_details_map_[bundle_name];
+    static const LoadedBundleDetails kEmptyDetails{};
+    auto it = loaded_bundle_details_map_.find(bundle_name);
+    if (it != loaded_bundle_details_map_.end()) {
+      return it->second;
+    }
+    return kEmptyDetails;
   }
 
   void DeleteBundle(const std::string& bundle_name) override {
