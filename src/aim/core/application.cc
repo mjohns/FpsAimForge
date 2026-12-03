@@ -568,10 +568,15 @@ class ApplicationImpl : public Application {
       }
       display_ = *display;
 
-      SDL_Rect bounds;
-      SDL_GetDisplayBounds(display_.display_id, &bounds);
+      SDL_Rect bounds{};
+      if (!SDL_GetDisplayBounds(display_.display_id, &bounds)) {
+        return std::format("Failed to get display bounds: {}", SDL_GetError());
+      }
 
       SDL_PropertiesID props = SDL_CreateProperties();
+      if (props == 0) {
+        return std::format("Failed to create window properties: {}", SDL_GetError());
+      }
       SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, bounds.x);
       SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, bounds.y);
       SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 0);
@@ -622,12 +627,16 @@ class ApplicationImpl : public Application {
 #endif
 
     if (use_usable_bounds) {
-      SDL_Rect safe_area;
-      SDL_GetDisplayUsableBounds(display_.display_id, &safe_area);
+      SDL_Rect safe_area{};
+      if (!SDL_GetDisplayUsableBounds(display_.display_id, &safe_area)) {
+        return std::format("Failed to get display usable bounds: {}", SDL_GetError());
+      }
       window_width_ = safe_area.w;
       window_height_ = safe_area.h;
     } else {
-      SDL_GetWindowSize(sdl_window_, &window_width_, &window_height_);
+      if (!SDL_GetWindowSize(sdl_window_, &window_width_, &window_height_)) {
+        return std::format("Failed to get window size  : {}", SDL_GetError());
+      }
     }
 
     state_->initialization_times.sdl.end = stopwatch.GetElapsedMicros();
@@ -846,13 +855,16 @@ class ApplicationImpl : public Application {
       add(std::format("Refresh rate: {}", display_.refresh_rate));
       add(std::format("Display size: w={}, h={}", display_.width, display_.height));
 
-      SDL_Rect safe_area;
-      SDL_GetDisplayUsableBounds(display_.display_id, &safe_area);
-      add(std::format("Display usable bounds: w={}, h={}, x={}, y={}",
-                      safe_area.w,
-                      safe_area.h,
-                      safe_area.x,
-                      safe_area.y));
+      SDL_Rect safe_area{};
+      if (SDL_GetDisplayUsableBounds(display_.display_id, &safe_area)) {
+        add(std::format("Display usable bounds: w={}, h={}, x={}, y={}",
+                        safe_area.w,
+                        safe_area.h,
+                        safe_area.x,
+                        safe_area.y));
+      } else {
+        add(std::format("Display usable bounds: unavailable ({})", SDL_GetError()));
+      }
     }
 
     add("");
@@ -860,23 +872,32 @@ class ApplicationImpl : public Application {
     {
       int width = 0;
       int height = 0;
-      SDL_GetWindowSize(sdl_window_, &width, &height);
-      add(std::format("Window size: w={}, h={}", width, height));
+      if (SDL_GetWindowSize(sdl_window_, &width, &height)) {
+        add(std::format("Window size: w={}, h={}", width, height));
+      } else {
+        add(std::format("Window size: unavailable ({})", SDL_GetError()));
+      }
 
       width = 0;
       height = 0;
-      SDL_GetWindowSizeInPixels(sdl_window_, &width, &height);
-      add(std::format("Window size in pixels: w={}, h={}", width, height));
+      if (SDL_GetWindowSizeInPixels(sdl_window_, &width, &height)) {
+        add(std::format("Window size in pixels: w={}, h={}", width, height));
+      } else {
+        add(std::format("Window size in pixels: unavailable ({})", SDL_GetError()));
+      }
 
       add(std::format("Pixel density: {}", SDL_GetWindowPixelDensity(sdl_window_)));
 
-      SDL_Rect safe_area;
-      SDL_GetWindowSafeArea(sdl_window_, &safe_area);
-      add(std::format("Window safe area: w={}, h={}, x={}, y={}",
-                      safe_area.w,
-                      safe_area.h,
-                      safe_area.x,
-                      safe_area.y));
+      SDL_Rect safe_area{};
+      if (SDL_GetWindowSafeArea(sdl_window_, &safe_area)) {
+        add(std::format("Window safe area: w={}, h={}, x={}, y={}",
+                        safe_area.w,
+                        safe_area.h,
+                        safe_area.x,
+                        safe_area.y));
+      } else {
+        add(std::format("Window safe area: unavailable ({})", SDL_GetError()));
+      }
     }
 
     add("");
@@ -898,36 +919,41 @@ class ApplicationImpl : public Application {
   SDL_Surface* icon_ = nullptr;
   SDL_GPUDevice* gpu_device_ = nullptr;
   MIX_Mixer* sdl_mixer_ = nullptr;
-  SDL_GPUSampleCount msaa_sample_count_;
-  DisplayInfo display_;
+  SDL_GPUSampleCount msaa_sample_count_ = SDL_GPU_SAMPLECOUNT_1;
+  DisplayInfo display_{};
 
   int window_width_ = -1;
   int window_height_ = -1;
 
   Random rand_;
 
-  std::unique_ptr<SoundManager> sound_manager_;
-  std::unique_ptr<StatsManager> stats_manager_;
-  std::unique_ptr<SettingsManager> settings_manager_;
-  std::unique_ptr<LabelsManager> labels_manager_;
-  std::unique_ptr<HistoryManager> history_manager_;
-  std::unique_ptr<Renderer> renderer_;
-  std::unique_ptr<CrosshairRenderer> crosshair_renderer_;
-  std::unique_ptr<FileSystem> file_system_;
-  std::unique_ptr<ScenarioManager> scenario_manager_;
-  std::unique_ptr<BundleManager> bundle_manager_;
-  std::unique_ptr<BundlePackUpdateManager> bundle_pack_update_manager_;
-  std::unique_ptr<PlaylistManager> playlist_manager_;
-  std::unique_ptr<GuideManager> guide_manager_;
-  std::unique_ptr<PlayTimeManager> play_time_manager_;
-  std::unique_ptr<FontManager> font_manager_;
-  std::unique_ptr<LocalStore> local_store_;
-  std::unique_ptr<ReplayManager> replay_manager_;
-  std::unique_ptr<AimDb> db_;
+  // Core infrastructure & storage (declared first so they are destroyed last).
   std::shared_ptr<spdlog::logger> logger_;
   std::unique_ptr<AimAbslLogSink> absl_log_sink_;
-  std::string imgui_ini_filename_;
+  std::unique_ptr<FileSystem> file_system_;
+  std::unique_ptr<AimDb> db_;
+  std::unique_ptr<LocalStore> local_store_;
+  std::unique_ptr<HistoryManager> history_manager_;
+  std::unique_ptr<SettingsManager> settings_manager_;
+
+  // Domain managers (depend on core storage/settings declared above).
+  std::unique_ptr<PlayTimeManager> play_time_manager_;
+  std::unique_ptr<StatsManager> stats_manager_;
+  std::unique_ptr<LabelsManager> labels_manager_;
+  std::unique_ptr<ScenarioManager> scenario_manager_;
+  std::unique_ptr<PlaylistManager> playlist_manager_;
+  std::unique_ptr<GuideManager> guide_manager_;
+  std::unique_ptr<BundleManager> bundle_manager_;
+  std::unique_ptr<BundlePackUpdateManager> bundle_pack_update_manager_;
+  std::unique_ptr<ReplayManager> replay_manager_;
+
+  // Media, rendering, and UI resources (destroyed first).
+  std::unique_ptr<SoundManager> sound_manager_;
+  std::unique_ptr<FontManager> font_manager_;
+  std::unique_ptr<Renderer> renderer_;
+  std::unique_ptr<CrosshairRenderer> crosshair_renderer_;
   std::unique_ptr<Texture> logo_texture_;
+  std::string imgui_ini_filename_;
 
   std::vector<std::shared_ptr<Screen>> screen_stack_;
   std::unique_ptr<ApplicationState> state_;
