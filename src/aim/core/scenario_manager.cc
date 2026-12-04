@@ -180,18 +180,16 @@ class ScenarioManagerImpl : public ScenarioManager {
     if (old_item == scenario_map_.end()) {
       return false;
     }
-    if (current_scenario_name_ == old_name) {
-      current_scenario_name_ = new_name;
+    NameInfo current_info = GetNameInfo(current_scenario_name_);
+    if (current_info.base_name == old_name) {
+      current_info.base_name = new_name;
+      current_scenario_name_ = current_info.GetFullName();
     }
 
     ScenarioCacheItem moved_item = std::move(old_item->second);
     moved_item.name = new_name;
     scenario_map_.erase(old_item);
     scenario_map_[new_name] = std::move(moved_item);
-
-    for (auto& listener : scenario_rename_listeners_) {
-      listener(old_name, new_name);
-    }
 
     // Fix any references to the renamed scenario.
     std::string old_base_name = GetNameInfo(old_name).base_name;
@@ -211,6 +209,10 @@ class ScenarioManagerImpl : public ScenarioManager {
     dirty_bundles_.insert(GetBundleName(old_name));
     dirty_bundles_.insert(GetBundleName(new_name));
     RebuildCachedScenarioList();
+
+    for (auto& listener : scenario_rename_listeners_) {
+      listener(old_name, new_name);
+    }
     return true;
   }
 
