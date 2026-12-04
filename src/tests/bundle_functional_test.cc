@@ -189,6 +189,8 @@ class BundleFunctionalTest : public ::testing::Test {
     playlist_manager_->RegisterDependencies(nullptr, scenario_manager_.get());
     scenario_manager_->RegisterRenameListener(
         std::bind_front(&PlaylistManager::RenameScenarioInAllPlaylists, playlist_manager_.get()));
+    scenario_manager_->RegisterRenameListener(
+        std::bind_front(&GuideManager::RenameScenarioInAllGuides, guide_manager_.get()));
     playlist_manager_->RegisterRenameListener(
         std::bind_front(&GuideManager::RenamePlaylistInAllGuides, guide_manager_.get()));
 
@@ -1151,4 +1153,41 @@ TEST_F(BundleFunctionalTest, ConvertZipToBundlePackEdgeCases) {
   EXPECT_EQ(by_name["DUP"].playlists(0).name(), "first_version");
   ASSERT_EQ(by_name["OTHER"].playlists_size(), 1);
   EXPECT_EQ(by_name["OTHER"].playlists(0).name(), "other_playlist");
+}
+
+TEST_F(BundleFunctionalTest, RenameScenarioUpdatesDynamicPlaylistsAndPersistsGuideReferences) {
+  scenario_manager_->UpdateScenario("USER S1", DefaultScenarioDef());
+
+  GuideDef guide_def;
+  auto* section = guide_def.add_sections();
+  section->add_playlists("USER S1 Levels");
+  section->add_playlists("USER S1 cm360");
+  section->add_guides("USER S1 Levels cm360");
+  guide_manager_->UpdateGuide("GUIDE_BUNDLE MainGuide", guide_def);
+  ASSERT_TRUE(bundle_manager_->SaveDirtyBundles());
+
+  playlist_manager_->SetCurrentPlaylist("USER S1 Levels");
+  auto run = playlist_manager_->GetCurrentRun();
+  ASSERT_NE(run, nullptr);
+  run->IncrementRunDone("USER S1 L1");
+
+  ASSERT_TRUE(scenario_manager_->RenameScenario("USER S1", "USER S1Renamed"));
+  ASSERT_TRUE(bundle_manager_->SaveDirtyBundles());
+
+  EXPECT_EQ(playlist_manager_->current_playlist_name(), "USER S1Renamed Levels");
+  auto current_run = playlist_manager_->GetCurrentRun();
+  ASSERT_NE(current_run, nullptr);
+  EXPECT_NE(current_run, run);
+  EXPECT_EQ(current_run->playlist.name, "USER S1Renamed Levels");
+  ASSERT_FALSE(current_run->progress_list.empty());
+  EXPECT_EQ(current_run->progress_list[0].item.scenario(), "USER S1Renamed L1");
+  EXPECT_EQ(current_run->progress_list[0].runs_done, 0);
+
+  // Reload from disk to verify the updated guide bundle was persisted.
+  bundle_manager_->LoadBundlesFromDisk();
+  auto reloaded_guide = guide_manager_->GetGuide("GUIDE_BUNDLE MainGuide");
+  ASSERT_TRUE(reloaded_guide.has_value());
+  EXPECT_THAT(reloaded_guide->def.sections(0).playlists(),
+              ElementsAre("USER S1Renamed Levels", "USER S1Renamed cm360"));
+  EXPECT_THAT(reloaded_guide->def.sections(0).guides(), ElementsAre("USER S1Renamed Levels cm360"));
 }

@@ -124,6 +124,31 @@ std::optional<int> GetIncrementRunDoneIndex(PlaylistRun* run, const std::string&
   });
 }
 
+bool RenameScenarioInPlaylistDef(PlaylistDef* def,
+                                 const std::string& old_base_name,
+                                 const std::string& new_base_name) {
+  bool changed = false;
+  for (auto& item : *def->mutable_items()) {
+    NameInfo item_name_info = GetNameInfo(item.scenario());
+    if (item_name_info.base_name == old_base_name) {
+      changed = true;
+      item_name_info.base_name = new_base_name;
+      item.set_scenario(item_name_info.GetFullName());
+    }
+  }
+
+  const std::string& level_scenario = def->levels().base_scenario();
+  if (level_scenario.size() > 0) {
+    NameInfo item_name_info = GetNameInfo(level_scenario);
+    if (item_name_info.base_name == old_base_name) {
+      changed = true;
+      item_name_info.base_name = new_base_name;
+      def->mutable_levels()->set_base_scenario(item_name_info.GetFullName());
+    }
+  }
+  return changed;
+}
+
 class PlaylistManagerImpl : public PlaylistManager {
  public:
   explicit PlaylistManagerImpl() {
@@ -391,32 +416,37 @@ class PlaylistManagerImpl : public PlaylistManager {
                                     const std::string& new_name) override {
     std::string old_base_name = GetNameInfo(old_name).base_name;
     std::string new_base_name = GetNameInfo(new_name).base_name;
+    if (old_base_name.empty() || old_base_name == new_base_name) {
+      return;
+    }
 
     for (auto& entry : playlist_map_) {
-      bool changed = false;
       PlaylistDef* def = entry.second.mutable_def();
-      for (auto& item : *def->mutable_items()) {
-        NameInfo item_name_info = GetNameInfo(item.scenario());
-        if (item_name_info.base_name == old_base_name) {
-          changed = true;
-          item_name_info.base_name = new_base_name;
-          item.set_scenario(item_name_info.GetFullName());
-        }
-      }
-
-      const std::string& level_scenario = def->levels().base_scenario();
-      if (level_scenario.size() > 0) {
-        NameInfo item_name_info = GetNameInfo(level_scenario);
-        if (item_name_info.base_name == old_base_name) {
-          changed = true;
-          item_name_info.base_name = new_base_name;
-          def->mutable_levels()->set_base_scenario(item_name_info.GetFullName());
-        }
-      }
-      if (changed) {
+      if (RenameScenarioInPlaylistDef(def, old_base_name, new_base_name)) {
         UpdatePlaylistRun(entry.second.name, *def);
         dirty_bundles_.insert(GetBundleName(entry.second.name));
       }
+    }
+
+    // Update current playlist if it is a dynamic playlist (Levels or cm360) for this scenario.
+    NameInfo current_info = GetNameInfo(current_playlist_name_);
+    if (current_info.base_name == old_base_name &&
+        (current_info.is_level_variations || current_info.is_cm360_variations)) {
+      current_info.base_name = new_base_name;
+      current_playlist_name_ = current_info.GetFullName();
+    }
+
+    // Invalidate any current runs.
+    std::vector<std::string> dynamic_runs_to_clear;
+    for (const auto& entry : playlist_run_map_) {
+      NameInfo run_info = GetNameInfo(entry.first);
+      if (run_info.base_name == old_base_name &&
+          (run_info.is_level_variations || run_info.is_cm360_variations)) {
+        dynamic_runs_to_clear.emplace_back(entry.first);
+      }
+    }
+    for (auto& name : dynamic_runs_to_clear) {
+      playlist_run_map_.erase(name);
     }
   }
 
@@ -595,8 +625,9 @@ class PlaylistManagerImpl : public PlaylistManager {
       if (!run_name.starts_with(playlist_name)) {
         continue;
       }
-      std::string base_run_name = GetNameInfo(run_name).base_name;
-      if (base_run_name != playlist_name) {
+      NameInfo run_name_info = GetNameInfo(run_name);
+      if (run_name_info.base_name != playlist_name || run_name_info.is_level_variations ||
+          run_name_info.is_cm360_variations) {
         continue;
       }
       std::shared_ptr<PlaylistRun> run = entry.second;

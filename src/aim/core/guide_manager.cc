@@ -208,14 +208,67 @@ class GuideManagerImpl : public GuideManager {
 
   void RenamePlaylistInAllGuides(const std::string& old_name,
                                  const std::string& new_name) override {
-    RenameGuideItems(old_name, new_name, /*is_playlist=*/true);
+    RenameGuideItems(old_name, new_name, /*is_playlist=*/true, [](const NameInfo& info) {
+      return !info.is_level_variations && !info.is_cm360_variations;
+    });
   }
 
-  void RenameGuideItems(const std::string& old_name,
-                        const std::string& new_name,
-                        bool is_playlist) {
+  void RenameScenarioInAllGuides(const std::string& old_name,
+                                 const std::string& new_name) override {
     std::string old_base_name = GetNameInfo(old_name).base_name;
     std::string new_base_name = GetNameInfo(new_name).base_name;
+    if (old_base_name.empty() || old_base_name == new_base_name) {
+      return;
+    }
+
+    NameInfo current_info = GetNameInfo(current_guide_name_);
+    if (current_info.base_name == old_base_name && current_info.is_level_variations &&
+        current_info.is_cm360_variations) {
+      current_info.base_name = new_base_name;
+      current_guide_name_ = current_info.GetFullName();
+    }
+
+    auto guides_copy = guides_;
+    for (const GuideItem& guide : *guides_copy) {
+      bool changed = false;
+      GuideDef def = guide.def;
+      for (auto& section : *def.mutable_sections()) {
+        for (std::string& name : *section.mutable_playlists()) {
+          NameInfo item_name_info = GetNameInfo(name);
+          if (item_name_info.base_name == old_base_name &&
+              (item_name_info.is_level_variations || item_name_info.is_cm360_variations)) {
+            changed = true;
+            item_name_info.base_name = new_base_name;
+            name = item_name_info.GetFullName();
+          }
+        }
+        for (std::string& name : *section.mutable_guides()) {
+          NameInfo item_name_info = GetNameInfo(name);
+          if (item_name_info.base_name == old_base_name && item_name_info.is_level_variations &&
+              item_name_info.is_cm360_variations) {
+            changed = true;
+            item_name_info.base_name = new_base_name;
+            name = item_name_info.GetFullName();
+          }
+        }
+      }
+
+      if (changed) {
+        UpdateGuide(guide.name, def);
+      }
+    }
+  }
+
+  template <typename Predicate>
+  void RenameGuideItems(const std::string& old_name,
+                        const std::string& new_name,
+                        bool is_playlist,
+                        Predicate should_rename) {
+    std::string old_base_name = GetNameInfo(old_name).base_name;
+    std::string new_base_name = GetNameInfo(new_name).base_name;
+    if (old_base_name.empty() || old_base_name == new_base_name) {
+      return;
+    }
 
     auto guides_copy = guides_;
     for (const GuideItem& guide : *guides_copy) {
@@ -225,7 +278,7 @@ class GuideManagerImpl : public GuideManager {
         auto& names = is_playlist ? *section.mutable_playlists() : *section.mutable_guides();
         for (std::string& name : names) {
           NameInfo item_name_info = GetNameInfo(name);
-          if (item_name_info.base_name == old_base_name) {
+          if (item_name_info.base_name == old_base_name && should_rename(item_name_info)) {
             changed = true;
             item_name_info.base_name = new_base_name;
             name = item_name_info.GetFullName();
@@ -241,7 +294,9 @@ class GuideManagerImpl : public GuideManager {
 
   // Renames references to the guide from within guides.
   void RenameGuideInAllGuides(const std::string& old_name, const std::string& new_name) {
-    RenameGuideItems(old_name, new_name, /*is_playlist=*/false);
+    RenameGuideItems(old_name, new_name, /*is_playlist=*/false, [](const NameInfo& info) {
+      return !(info.is_level_variations && info.is_cm360_variations);
+    });
   }
 
   void RegisterRenameListener(std::function<void(const std::string& old_name,

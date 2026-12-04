@@ -55,6 +55,9 @@ class GuideManager {
   virtual void RenamePlaylistInAllGuides(const std::string& old_name,
                                          const std::string& new_name) = 0;
 
+  virtual void RenameScenarioInAllGuides(const std::string& old_name,
+                                         const std::string& new_name) = 0;
+
   virtual void RegisterRenameListener(
       std::function<void(const std::string& old_name, const std::string& new_name)> listener) = 0;
   virtual void RegisterSetttingManager(SettingsManager* settings_manager) = 0;

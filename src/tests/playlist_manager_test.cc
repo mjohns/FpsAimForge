@@ -1111,3 +1111,60 @@ TEST_F(PlaylistManagerTest, ReloadAndBundleExportSkipsDynamicSuffixPlaylists) {
   ASSERT_EQ(exported.playlists_size(), 1);
   EXPECT_EQ(exported.playlists(0).name(), "Valid");
 }
+
+TEST_F(PlaylistManagerTest, RenameScenarioUpdatesDynamicCurrentPlaylistAndClearsActiveRuns) {
+  scenario_manager_->UpdateScenario("B1 S1", MakeScenario(10));
+
+  // Regular playlist sharing the same base name as the scenario must not be renamed.
+  PlaylistDef regular;
+  *regular.add_items() = MakeItem("B1 S1", 1);
+  playlist_manager_->UpdatePlaylist("B1 S1", regular);
+
+  // Active runs for dynamic Levels and cm360 playlists (including variations).
+  auto levels_run = playlist_manager_->GetRun("B1 S1 Levels 25cm");
+  ASSERT_NE(levels_run, nullptr);
+  levels_run->IncrementRunDone("B1 S1 L1 25cm");
+
+  auto cm360_run = playlist_manager_->GetRun("B1 S1 Poke cm360");
+  ASSERT_NE(cm360_run, nullptr);
+  cm360_run->IncrementRunDone("B1 S1 Poke 10cm");
+
+  playlist_manager_->SetCurrentPlaylist("B1 S1 Levels 25cm");
+
+  playlist_manager_->RenameScenarioInAllPlaylists("B1 S1", "B2 S1Renamed");
+
+  EXPECT_EQ(playlist_manager_->current_playlist_name(), "B2 S1Renamed Levels 25cm");
+
+  // Old dynamic runs were invalidated, so fresh runs are created with the renamed scenario.
+  auto new_levels_run = playlist_manager_->GetCurrentRun();
+  ASSERT_NE(new_levels_run, nullptr);
+  EXPECT_NE(new_levels_run, levels_run);
+  EXPECT_EQ(new_levels_run->playlist.name, "B2 S1Renamed Levels 25cm");
+  EXPECT_EQ(new_levels_run->playlist.def().levels().base_scenario(), "B2 S1Renamed");
+  ASSERT_FALSE(new_levels_run->progress_list.empty());
+  EXPECT_EQ(new_levels_run->progress_list[0].item.scenario(), "B2 S1Renamed L1 25cm");
+  EXPECT_EQ(new_levels_run->progress_list[0].runs_done, 0);
+
+  auto new_cm360_run = playlist_manager_->GetRun("B2 S1Renamed Poke cm360");
+  ASSERT_NE(new_cm360_run, nullptr);
+  EXPECT_NE(new_cm360_run, cm360_run);
+  EXPECT_EQ(new_cm360_run->playlist.name, "B2 S1Renamed Poke cm360");
+  ASSERT_FALSE(new_cm360_run->progress_list.empty());
+  EXPECT_EQ(new_cm360_run->progress_list[0].item.scenario(), "B2 S1Renamed Poke 10cm");
+  EXPECT_EQ(new_cm360_run->progress_list[0].runs_done, 0);
+
+  // Old cached run entries are gone (looking up old name creates a fresh run, not the old one).
+  EXPECT_NE(playlist_manager_->GetRun("B1 S1 Levels 25cm"), levels_run);
+  EXPECT_NE(playlist_manager_->GetRun("B1 S1 Poke cm360"), cm360_run);
+
+  // Regular playlist with the same base name keeps its own name (while its item is updated).
+  auto regular_playlist = playlist_manager_->GetPlaylist("B1 S1");
+  ASSERT_TRUE(regular_playlist.has_value());
+  EXPECT_EQ(regular_playlist->def().items(0).scenario(), "B2 S1Renamed");
+
+  // If the current playlist is the regular playlist (not Levels/cm360), renaming a scenario
+  // with the same base name must not rename current_playlist_name_.
+  playlist_manager_->SetCurrentPlaylist("B1 S1 25cm");
+  playlist_manager_->RenameScenarioInAllPlaylists("B1 S1", "B2 Other");
+  EXPECT_EQ(playlist_manager_->current_playlist_name(), "B1 S1 25cm");
+}

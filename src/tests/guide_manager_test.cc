@@ -270,3 +270,61 @@ TEST(GuideManagerTest, RenamePlaylistInAllGuidesOnlyDirtiesModifiedBundles) {
   ASSERT_TRUE(updated.has_value());
   EXPECT_THAT(updated->def.sections(0).playlists(), ElementsAre("B3 P1Renamed 25cm"));
 }
+
+TEST(GuideManagerTest, RenameScenarioInAllGuidesUpdatesDynamicPlaylistsGuidesAndCurrentGuide) {
+  auto mgr = CreateGuideManager();
+
+  GuideDef affected;
+  auto* sec = affected.add_sections();
+  sec->add_playlists("B1 S1 Levels");
+  sec->add_playlists("B1 S1 Levels 25cm");
+  sec->add_playlists("B1 S1 Poke Levels");
+  sec->add_playlists("B1 S1 cm360");
+  sec->add_playlists("B1 S1 Poke cm360");
+  // Regular playlist with the same base name must not be touched by a scenario rename.
+  sec->add_playlists("B1 S1");
+  sec->add_playlists("B1 S1 25cm");
+  sec->add_guides("B1 S1 Levels cm360");
+  sec->add_guides("B1 S1 Poke Levels cm360");
+  // Regular guide and playlist cm360 guide with same base name must not be touched.
+  sec->add_guides("B1 S1");
+  sec->add_guides("B1 S1 cm360");
+  mgr->UpdateGuide("B1 Affected", affected);
+
+  GuideDef untouched;
+  untouched.add_sections()->add_playlists("B2 Other Levels");
+  mgr->UpdateGuide("B2 Untouched", untouched);
+
+  mgr->SetCurrentGuide("B1 S1 Levels cm360");
+  mgr->ClearDirtyBundles();
+
+  mgr->RenameScenarioInAllGuides("B1 S1", "B3 S1Renamed");
+
+  EXPECT_EQ(mgr->current_guide_name(), "B3 S1Renamed Levels cm360");
+  EXPECT_THAT(mgr->GetDirtyBundles(), ElementsAre("B1"));
+
+  auto updated = mgr->GetGuide("B1 Affected");
+  ASSERT_TRUE(updated.has_value());
+  EXPECT_THAT(updated->def.sections(0).playlists(),
+              ElementsAre("B3 S1Renamed Levels",
+                          "B3 S1Renamed Levels 25cm",
+                          "B3 S1Renamed Poke Levels",
+                          "B3 S1Renamed cm360",
+                          "B3 S1Renamed Poke cm360",
+                          "B1 S1",
+                          "B1 S1 25cm"));
+  EXPECT_THAT(updated->def.sections(0).guides(),
+              ElementsAre("B3 S1Renamed Levels cm360",
+                          "B3 S1Renamed Poke Levels cm360",
+                          "B1 S1",
+                          "B1 S1 cm360"));
+
+  // Renaming a regular playlist with the same base name must not touch dynamic scenario playlists.
+  mgr->ClearDirtyBundles();
+  mgr->RenamePlaylistInAllGuides("B3 S1Renamed", "B3 P1Renamed");
+  EXPECT_THAT(mgr->GetDirtyBundles(), IsEmpty());
+  updated = mgr->GetGuide("B1 Affected");
+  ASSERT_TRUE(updated.has_value());
+  EXPECT_EQ(updated->def.sections(0).playlists(0), "B3 S1Renamed Levels");
+  EXPECT_EQ(updated->def.sections(0).playlists(3), "B3 S1Renamed cm360");
+}

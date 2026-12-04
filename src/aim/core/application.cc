@@ -815,6 +815,8 @@ class ApplicationImpl : public Application {
     scenario_manager_->RegisterRenameListener(
         std::bind_front(&PlaylistManager::RenameScenarioInAllPlaylists, playlist_manager_.get()));
     scenario_manager_->RegisterRenameListener(
+        std::bind_front(&GuideManager::RenameScenarioInAllGuides, guide_manager_.get()));
+    scenario_manager_->RegisterRenameListener(
         std::bind_front(&SettingsManager::RenameScenario, settings_manager_.get()));
     playlist_manager_->RegisterRenameListener(
         std::bind_front(&GuideManager::RenamePlaylistInAllGuides, guide_manager_.get()));
