@@ -738,7 +738,7 @@ class StatsScreen : public UiScreen {
 
       DrawHistoryPlot(std::format("##ScoreHistory_{}_{}", scenario_name_, run_id_),
                       details_,
-                      250,
+                      60,
                       score_target_);
 
       if (scores_over_time_) {
@@ -780,7 +780,7 @@ class StatsScreen : public UiScreen {
   void DrawHistory() {
     DrawHistoryPlot(std::format("##FullScoreHistory_{}_{}", scenario_name_, run_id_),
                     details_,
-                    60,
+                    250,
                     score_target_);
     DrawHistoryListTable();
   }
