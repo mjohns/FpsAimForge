@@ -252,6 +252,57 @@ class ScenariosComponentImpl : public ScenariosComponent {
       }
       ImGui::Unindent();
     }
+     
+    {
+      ImGui::IdGuard playlist_id("RelatedScenarios");
+      ImGui::SpacedSeparator();
+      ImGui::Text("Related scenarios");
+      ImGui::Indent();
+      auto related_scenario_button = [this](const std::string& name) {
+        if (ImGui::Button(name)) {
+          app_.scenario_manager().SetCurrentScenario(name);
+        }
+      };
+      related_scenario_button(base_name.base_name);
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.is_poke = true;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.is_move = true;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.radius_larger = 10;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.radius_smaller = 10;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.faster = 10;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+      {
+        NameInfo scenario_name;
+        scenario_name.base_name = base_name.base_name;
+        scenario_name.slower = 10;
+        related_scenario_button(scenario_name.GetFullName());
+      }
+
+      ImGui::Unindent();
+    }
 
     {
       ImGui::IdGuard playlist_id("RelatedGuides");
