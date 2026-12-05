@@ -72,6 +72,8 @@ enum class ViewType : int {
   STARRED = 3,
   // Excludes dynamic items like Levels/cm360.
   BASE = 4,
+  // Dynamicly generated playlists/guides.
+  AUTO = 5,
 };
 
 static std::string GetViewTypeKey(ObjectType type, bool is_selector) {
@@ -132,39 +134,31 @@ class ObjectBrowserImpl : public ObjectBrowser {
 
     ImVec2 char_size = ImGui::CalcTextSize("A");
 
-    // auto recents = app_.history_manager().GetCachedRecentNames(type_);
-    // if (recents->size() > 0) {
-    //   ImGui::IdGuard cid("QuickAccess");
-    //
-    //   // Draw the 10 most recent items.
-    //   ImGui::LoopId loop_id;
-    //   int i = 0;
-    //   for (const std::string& name : *recents) {
-    //     if (!ItemExists(name)) {
-    //       continue;
-    //     }
-    //     i++;
-    //     if (i >= 10) {
-    //       break;
-    //     }
-    //     auto id_guard = loop_id.Get(name);
-    //     DrawItem(name, result);
-    //   }
-    //
-    //   ImGui::SpacedSeparator();
-    // }
-
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%s", icons::kFilterList);
     ImGui::SameLine();
-    if (ImGui::ChipSelector("##ViewType",
-                            &view_type_,
-                            {
-                                {ViewType::ALL, "All"},
-                                {ViewType::RECENT, "Recent"},
-                                {ViewType::STARRED, "Starred"},
-                                {ViewType::BASE, "Base"},
-                            })) {
+    std::vector<std::pair<ViewType, std::string>> view_types;
+    if (type_ == ObjectType::SCENARIO) {
+      if (view_type_ == ViewType::BASE || view_type_ == ViewType::AUTO) {
+        view_type_ = ViewType::ALL;
+      }
+      view_types = {
+          {ViewType::ALL, "Scenarios"},
+          {ViewType::RECENT, "Recent"},
+          {ViewType::STARRED, icons::kStarOutline},
+      };
+    } else {
+      const char* name = type_ == ObjectType::PLAYLIST ? "Playlists" : "Guides";
+      view_types = {
+          {ViewType::BASE, name},
+          {ViewType::AUTO, "Auto"},
+          {ViewType::ALL, "All"},
+          {ViewType::RECENT, "Recent"},
+          {ViewType::STARRED, icons::kStarOutline},
+      };
+    }
+
+    if (ImGui::ChipSelector("##ViewType", &view_type_, view_types)) {
       app_.local_store().PutInt(GetViewTypeKey(type_, is_selector_), (int)view_type_);
     }
 
@@ -375,6 +369,20 @@ class ObjectBrowserImpl : public ObjectBrowser {
       all_names.names1 = std::shared_ptr<std::vector<std::string>>(items, &items->items);
       return all_names;
     }
+    if (view_type_ == ViewType::AUTO) {
+      switch (type_) {
+        case ObjectType::PLAYLIST:
+          all_names.names1 = app_.scenario_manager().scenario_playlist_names();
+          return all_names;
+        case ObjectType::GUIDE:
+          all_names.names1 = app_.scenario_manager().scenario_guide_names();
+          all_names.names2 = app_.playlist_manager().playlist_guide_names();
+          return all_names;
+        default:
+          break;
+      }
+      return all_names;
+    }
     switch (type_) {
       case ObjectType::SCENARIO:
         all_names.names1 = app_.scenario_manager().scenario_names();
@@ -531,7 +539,7 @@ class ObjectBrowserImpl : public ObjectBrowser {
   ShotType::TypeCase handled_shot_type_filter_ = ShotType::TYPE_NOT_SET;
   const ObjectType type_;
   const std::string type_name_ = ObjectTypeToString(type_);
-  ViewType view_type_ = ViewType::ALL;
+  ViewType view_type_ = ViewType::BASE;
   ImGui::ConfirmationDialog<std::string> delete_confirmation_dialog_{"DeleteConfirmationDialog"};
   AllNames all_names_;
   std::optional<std::vector<int>> filtered_names_indices_;
