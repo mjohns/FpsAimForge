@@ -254,9 +254,30 @@ class ScenariosComponentImpl : public ScenariosComponent {
     }
      
     {
+      ImGui::IdGuard playlist_id("RelatedGuides");
+      ImGui::SpacedSeparator();
+      ImGui::Text("Related guides");
+      ImGui::Indent();
+      auto related_guide_button = [](const std::string& name, Application& app) {
+        if (ImGui::Button(name)) {
+          app.guide_manager().SetCurrentGuide(name);
+          app.state().go_to_app_screen = AppScreen::GUIDES;
+        }
+      };
+      NameInfo guide_name = base_name;
+      guide_name.level = {};
+      guide_name.cm_per_360 = {};
+      guide_name.is_level_variations = true;
+      guide_name.is_cm360_variations = true;
+      related_guide_button(guide_name.GetFullName(), app_);
+
+      ImGui::Unindent();
+    }
+
+    {
       ImGui::IdGuard playlist_id("RelatedScenarios");
       ImGui::SpacedSeparator();
-      ImGui::Text("Related scenarios");
+      ImGui::Text("Scenario variations");
       ImGui::Indent();
       auto related_scenario_button = [this](const std::string& name) {
         if (ImGui::Button(name)) {
@@ -304,26 +325,6 @@ class ScenariosComponentImpl : public ScenariosComponent {
       ImGui::Unindent();
     }
 
-    {
-      ImGui::IdGuard playlist_id("RelatedGuides");
-      ImGui::SpacedSeparator();
-      ImGui::Text("Related guides");
-      ImGui::Indent();
-      auto related_guide_button = [](const std::string& name, Application& app) {
-        if (ImGui::Button(name)) {
-          app.guide_manager().SetCurrentGuide(name);
-          app.state().go_to_app_screen = AppScreen::GUIDES;
-        }
-      };
-      NameInfo guide_name = base_name;
-      guide_name.level = {};
-      guide_name.cm_per_360 = {};
-      guide_name.is_level_variations = true;
-      guide_name.is_cm360_variations = true;
-      related_guide_button(guide_name.GetFullName(), app_);
-
-      ImGui::Unindent();
-    }
   }
 
   Application& app_ = GetUiApp();
